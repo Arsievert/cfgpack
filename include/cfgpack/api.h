@@ -111,8 +111,12 @@ static inline void cfgpack_presence_clear(cfgpack_ctx_t *ctx, size_t idx) {
  * @param str_offsets_count Number of elements in @p str_offsets.
  * @return CFGPACK_OK on success; CFGPACK_ERR_ARGS if ctx or schema is NULL,
  *         or a buffer pointer is NULL while its count/capacity is non-zero;
- *         CFGPACK_ERR_BOUNDS if buffers are too small or schema has more
- *         than CFGPACK_MAX_ENTRIES entries.
+ *         CFGPACK_ERR_BOUNDS if buffers are too small, schema has more
+ *         than CFGPACK_MAX_ENTRIES entries, or a string default in
+ *         @p values does not reference its entry's pool slot;
+ *         CFGPACK_ERR_TYPE_MISMATCH if an entry with a default has a value
+ *         slot of a different type (i.e. @p values is not the array the
+ *         schema parser filled).
  */
 cfgpack_err_t cfgpack_init(cfgpack_ctx_t *ctx,
                            cfgpack_schema_t *schema,
@@ -135,7 +139,10 @@ void cfgpack_free(cfgpack_ctx_t *ctx);
  *
  * @param ctx    Initialized context.
  * @param index  Schema index to set.
- * @param value  Value to store (type must match schema entry).
+ * @param value  Value to store (type must match schema entry).  For
+ *               STR/FSTR the referenced pool bytes are copied into the
+ *               entry's own slot, so a value read from another entry with
+ *               cfgpack_get() can be stored without aliasing it.
  * @return CFGPACK_OK on success; CFGPACK_ERR_MISSING if index not in schema;
  *         CFGPACK_ERR_TYPE_MISMATCH for wrong type; CFGPACK_ERR_STR_TOO_LONG
  *         if string exceeds limits; CFGPACK_ERR_BOUNDS if a raw STR/FSTR
@@ -381,7 +388,12 @@ static inline cfgpack_err_t cfgpack_get_u8(const cfgpack_ctx_t *ctx,
                                            uint16_t index,
                                            uint8_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -397,7 +409,12 @@ static inline cfgpack_err_t cfgpack_get_u16(const cfgpack_ctx_t *ctx,
                                             uint16_t index,
                                             uint16_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -413,7 +430,12 @@ static inline cfgpack_err_t cfgpack_get_u32(const cfgpack_ctx_t *ctx,
                                             uint16_t index,
                                             uint32_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -429,7 +451,12 @@ static inline cfgpack_err_t cfgpack_get_u64(const cfgpack_ctx_t *ctx,
                                             uint16_t index,
                                             uint64_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -445,7 +472,12 @@ static inline cfgpack_err_t cfgpack_get_i8(const cfgpack_ctx_t *ctx,
                                            uint16_t index,
                                            int8_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -461,7 +493,12 @@ static inline cfgpack_err_t cfgpack_get_i16(const cfgpack_ctx_t *ctx,
                                             uint16_t index,
                                             int16_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -477,7 +514,12 @@ static inline cfgpack_err_t cfgpack_get_i32(const cfgpack_ctx_t *ctx,
                                             uint16_t index,
                                             int32_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -493,7 +535,12 @@ static inline cfgpack_err_t cfgpack_get_i64(const cfgpack_ctx_t *ctx,
                                             uint16_t index,
                                             int64_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -509,7 +556,12 @@ static inline cfgpack_err_t cfgpack_get_f32(const cfgpack_ctx_t *ctx,
                                             uint16_t index,
                                             float *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -525,7 +577,12 @@ static inline cfgpack_err_t cfgpack_get_f64(const cfgpack_ctx_t *ctx,
                                             uint16_t index,
                                             double *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get(ctx, index, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get(ctx, index, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -557,7 +614,12 @@ static inline cfgpack_err_t cfgpack_get_u8_by_name(const cfgpack_ctx_t *ctx,
                                                    const char *name,
                                                    uint8_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -573,7 +635,12 @@ static inline cfgpack_err_t cfgpack_get_u16_by_name(const cfgpack_ctx_t *ctx,
                                                     const char *name,
                                                     uint16_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -589,7 +656,12 @@ static inline cfgpack_err_t cfgpack_get_u32_by_name(const cfgpack_ctx_t *ctx,
                                                     const char *name,
                                                     uint32_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -605,7 +677,12 @@ static inline cfgpack_err_t cfgpack_get_u64_by_name(const cfgpack_ctx_t *ctx,
                                                     const char *name,
                                                     uint64_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -621,7 +698,12 @@ static inline cfgpack_err_t cfgpack_get_i8_by_name(const cfgpack_ctx_t *ctx,
                                                    const char *name,
                                                    int8_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -637,7 +719,12 @@ static inline cfgpack_err_t cfgpack_get_i16_by_name(const cfgpack_ctx_t *ctx,
                                                     const char *name,
                                                     int16_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -653,7 +740,12 @@ static inline cfgpack_err_t cfgpack_get_i32_by_name(const cfgpack_ctx_t *ctx,
                                                     const char *name,
                                                     int32_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -669,7 +761,12 @@ static inline cfgpack_err_t cfgpack_get_i64_by_name(const cfgpack_ctx_t *ctx,
                                                     const char *name,
                                                     int64_t *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -685,7 +782,12 @@ static inline cfgpack_err_t cfgpack_get_f32_by_name(const cfgpack_ctx_t *ctx,
                                                     const char *name,
                                                     float *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }
@@ -701,7 +803,12 @@ static inline cfgpack_err_t cfgpack_get_f64_by_name(const cfgpack_ctx_t *ctx,
                                                     const char *name,
                                                     double *out) {
     cfgpack_value_t v;
-    cfgpack_err_t rc = cfgpack_get_by_name(ctx, name, &v);
+    cfgpack_err_t rc;
+
+    if (!out) {
+        return CFGPACK_ERR_ARGS;
+    }
+    rc = cfgpack_get_by_name(ctx, name, &v);
     if (rc != CFGPACK_OK) {
         return rc;
     }

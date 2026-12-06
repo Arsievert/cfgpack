@@ -476,6 +476,16 @@ static cfgpack_err_t parse_float(const char *tok,
     char *endp = NULL;
     double val;
 
+    /* Decimal literals only.  strtod also accepts "nan", "inf" and hex
+     * floats, none of which JSON can express: the JSON writer would emit
+     * null for the first two and silently drop the default. */
+    for (const char *p = tok; *p; ++p) {
+        if (!((*p >= '0' && *p <= '9') || *p == '.' || *p == 'e' || *p == 'E' ||
+              *p == '+' || *p == '-')) {
+            return (CFGPACK_ERR_PARSE);
+        }
+    }
+
     errno = 0;
     val = strtod(tok, &endp);
     if (tok[0] == '\0' || (endp && *endp != '\0')) {
@@ -724,6 +734,12 @@ static cfgpack_err_t parse_ctx_init(parse_ctx_t *ctx,
 
     if (!ctx->measuring) {
         if (!opts || !opts->out_schema || !opts->entries || !opts->values) {
+            return (CFGPACK_ERR_ARGS);
+        }
+        /* Same rule as cfgpack_init(): a buffer may be NULL only if its
+         * stated capacity is zero. */
+        if ((!opts->str_pool && opts->str_pool_cap > 0) ||
+            (!opts->str_offsets && opts->str_offsets_count > 0)) {
             return (CFGPACK_ERR_ARGS);
         }
         ctx->out_schema = opts->out_schema;
@@ -1031,6 +1047,12 @@ static cfgpack_err_t parse_schema_map_impl(const char *data,
         return (rc);
     }
 
+    /* Tolerate NUL padding after the text (a caller passing sizeof(buf)),
+     * as the JSON parser does. */
+    while (data_len > 0 && data[data_len - 1] == '\0') {
+        data_len--;
+    }
+
     line_iter_init(&iter, data, data_len);
 
     /* ── Phase 1: Parse/measure entries ────────────────────────────────── */
@@ -1047,6 +1069,12 @@ static cfgpack_err_t parse_schema_map_impl(const char *data,
 
         if (line_len >= sizeof(line_buf)) {
             set_err(err, line_no, CFGPACK_PARSE_LINE_TOO_LONG);
+            return (CFGPACK_ERR_PARSE);
+        }
+        /* The tokenizer works on C strings, so an embedded NUL would
+         * silently hide the rest of the line. */
+        if (memchr(line, '\0', line_len) != NULL) {
+            set_err(err, line_no, CFGPACK_PARSE_UNEXPECTED_TOKEN);
             return (CFGPACK_ERR_PARSE);
         }
         memcpy(line_buf, line, line_len);

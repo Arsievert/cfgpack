@@ -11,7 +11,13 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
-BUILD_OUT="$ROOT_DIR/build/out"
+# CFGPACK_BUILD_OUT selects another binary directory (relative to the repo
+# root or absolute), e.g. build/variant/asan/out for `make test-asan`.
+BUILD_OUT="${CFGPACK_BUILD_OUT:-build/out}"
+case "$BUILD_OUT" in
+    /*) ;;
+    *) BUILD_OUT="$ROOT_DIR/$BUILD_OUT" ;;
+esac
 LOG_FILE="$ROOT_DIR/build/test.log"
 
 cd "$ROOT_DIR"

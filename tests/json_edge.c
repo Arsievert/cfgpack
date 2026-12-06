@@ -637,6 +637,9 @@ TEST_CASE(test_json_writer_small_buffer) {
     snprintf(entries[0].name, sizeof(entries[0].name), "foo");
     entries[0].type = CFGPACK_TYPE_U8;
     entries[0].has_default = 1;
+    /* A defaulted entry needs its value slot populated before init */
+    values[0].type = CFGPACK_TYPE_U8;
+    values[0].v.u64 = 0;
 
     CHECK(cfgpack_init(&ctx, &schema, values, 1, str_pool, sizeof(str_pool),
                        str_offsets, 0) == CFGPACK_OK);

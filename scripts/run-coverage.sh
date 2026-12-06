@@ -7,7 +7,7 @@
 #   build/coverage/html/        — annotated source HTML (open index.html)
 #
 # Usage:
-#   make coverage               # full pipeline (clean + build + report)
+#   make coverage               # full pipeline (build + report)
 #   scripts/run-coverage.sh     # run directly (assumes instrumented binaries)
 #
 
@@ -15,7 +15,13 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
-BUILD_OUT="$ROOT_DIR/build/out"
+# CFGPACK_BUILD_OUT selects the instrumented binaries (relative to the repo
+# root or absolute); `make coverage` builds them in build/variant/coverage/out.
+BUILD_OUT="${CFGPACK_BUILD_OUT:-build/out}"
+case "$BUILD_OUT" in
+    /*) ;;
+    *) BUILD_OUT="$ROOT_DIR/$BUILD_OUT" ;;
+esac
 COV_DIR="$ROOT_DIR/build/coverage"
 
 # Tests open fixtures relative to the repo root.
@@ -48,6 +54,8 @@ fi
 TESTS=(basic core_edge coverage decompress io_edge io_littlefs json_edge json_remap measure msgpack msgpack_decode msgpack_schema null_args parser_bounds parser runtime)
 
 mkdir -p "$COV_DIR"
+# Profiles from an earlier run would be merged against the new binaries.
+rm -f "$COV_DIR"/*.profraw
 
 # ── Run tests with per-binary profile output ──────────────────────────────────
 printf "${BOLD}Running instrumented tests...${RESET}\n"

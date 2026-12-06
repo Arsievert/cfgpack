@@ -446,6 +446,265 @@ TEST_CASE(test_set_raw_str_bogus_offset) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+ * Schema parsers: NULL string buffer with a non-zero capacity -> ERR_ARGS
+ *
+ * Regression: only cfgpack_init() checked this.  The parsers memset a NULL
+ * str_pool and stored offsets through a NULL str_offsets.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+TEST_CASE(test_parse_null_string_buffers) {
+    LOG_SECTION("parse with NULL str_pool / str_offsets and non-zero size");
+
+    static const char map[] = "t 1\n1 a str \"x\"\n";
+    static const char json[] =
+        "{\"name\":\"t\",\"version\":1,\"entries\":["
+        "{\"index\":1,\"name\":\"a\",\"type\":\"str\",\"value\":\"x\"}]}";
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[2];
+    cfgpack_value_t values[2];
+    char str_pool[CFGPACK_STR_MAX + 1];
+    uint16_t str_offsets[1];
+    cfgpack_parse_error_t err;
+    uint8_t mp[128];
+    size_t mp_len = 0;
+    cfgpack_ctx_t ctx;
+    cfgpack_parse_opts_t good = {&schema,     entries,  2,
+                                 values,      str_pool, sizeof(str_pool),
+                                 str_offsets, 1,        &err};
+    cfgpack_parse_opts_t bad;
+
+    /* Build a msgpack schema from the valid .map to feed the third parser */
+    CHECK(cfgpack_parse_schema(map, strlen(map), &good) == CFGPACK_OK);
+    CHECK(cfgpack_init(&ctx, &schema, values, 2, str_pool, sizeof(str_pool),
+                       str_offsets, 1) == CFGPACK_OK);
+    CHECK(cfgpack_schema_write_msgpack(&ctx, mp, sizeof(mp), &mp_len, &err) ==
+          CFGPACK_OK);
+
+    bad = good;
+    bad.str_pool = NULL;
+    CHECK(cfgpack_parse_schema(map, strlen(map), &bad) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_schema_parse_json(json, strlen(json), &bad) ==
+          CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_schema_parse_msgpack(mp, mp_len, &bad) == CFGPACK_ERR_ARGS);
+    LOG("NULL str_pool with capacity rejected by all three parsers (ok)");
+
+    bad = good;
+    bad.str_offsets = NULL;
+    CHECK(cfgpack_parse_schema(map, strlen(map), &bad) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_schema_parse_json(json, strlen(json), &bad) ==
+          CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_schema_parse_msgpack(mp, mp_len, &bad) == CFGPACK_ERR_ARGS);
+    LOG("NULL str_offsets with count rejected by all three parsers (ok)");
+
+    /* NULL buffers remain fine when their size is zero and unused */
+    {
+        static const char nostr[] = "t 1\n1 a u8 5\n";
+        cfgpack_parse_opts_t none = {&schema, entries, 2, values, NULL,
+                                     0,       NULL,    0, &err};
+        CHECK(cfgpack_parse_schema(nostr, strlen(nostr), &none) == CFGPACK_OK);
+    }
+    return TEST_OK;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * cfgpack_init with a values array the parser did not fill
+ *
+ * Regression: defaulted entries were marked present over zeroed slots, so a
+ * u16 entry read back as TYPE_MISMATCH and pageout wrote a blob that pagein
+ * of the same context rejected.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+TEST_CASE(test_init_rejects_unparsed_values) {
+    LOG_SECTION("cfgpack_init with fresh buffers for a schema with defaults");
+
+    static const char map[] = "t 1\n1 a u16 500\n2 s str \"hello\"\n";
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[2];
+    cfgpack_value_t values[2], fresh[2];
+    char str_pool[CFGPACK_STR_MAX + 1], pool2[CFGPACK_STR_MAX + 1];
+    uint16_t str_offsets[1], offs2[1];
+    cfgpack_parse_error_t err;
+    cfgpack_ctx_t ctx;
+    cfgpack_parse_opts_t opts = {&schema,     entries,  2,
+                                 values,      str_pool, sizeof(str_pool),
+                                 str_offsets, 1,        &err};
+    uint16_t u = 0;
+
+    CHECK(cfgpack_parse_schema(map, strlen(map), &opts) == CFGPACK_OK);
+
+    memset(fresh, 0, sizeof(fresh));
+    memset(pool2, 0, sizeof(pool2));
+    CHECK(cfgpack_init(&ctx, &schema, fresh, 2, pool2, sizeof(pool2), offs2,
+                       1) == CFGPACK_ERR_TYPE_MISMATCH);
+    LOG("Zeroed values array rejected: ERR_TYPE_MISMATCH (ok)");
+
+    /* Right types, but the string default points outside its slot */
+    fresh[0] = values[0];
+    fresh[1] = values[1];
+    fresh[1].v.str.offset = 3;
+    CHECK(cfgpack_init(&ctx, &schema, fresh, 2, pool2, sizeof(pool2), offs2,
+                       1) == CFGPACK_ERR_BOUNDS);
+    LOG("String default with a foreign offset rejected: ERR_BOUNDS (ok)");
+
+    /* The parser's own buffers are accepted */
+    CHECK(cfgpack_init(&ctx, &schema, values, 2, str_pool, sizeof(str_pool),
+                       str_offsets, 1) == CFGPACK_OK);
+    CHECK(cfgpack_get_u16(&ctx, 1, &u) == CFGPACK_OK && u == 500);
+    return TEST_OK;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * cfgpack_set with a raw string value read from another entry
+ *
+ * Regression: the pool reference was stored as-is, so the destination entry
+ * aliased the source entry's slot and changed whenever the source did.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+TEST_CASE(test_set_raw_str_no_alias) {
+    LOG_SECTION("cfgpack_set copies a raw string into the entry's own slot");
+
+    static const char map[] = "t 1\n1 a str \"aaaa\"\n2 b str \"bb\"\n"
+                              "3 f fstr \"ffff\"\n4 g fstr \"g\"\n";
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[4];
+    cfgpack_value_t values[4];
+    char str_pool[2 * (CFGPACK_STR_MAX + 1) + 2 * (CFGPACK_FSTR_MAX + 1)];
+    uint16_t str_offsets[4];
+    cfgpack_parse_error_t err;
+    cfgpack_ctx_t ctx;
+    cfgpack_parse_opts_t opts = {&schema,     entries,  4,
+                                 values,      str_pool, sizeof(str_pool),
+                                 str_offsets, 4,        &err};
+    cfgpack_value_t v;
+    const char *out = NULL;
+    uint16_t len = 0;
+    uint8_t flen = 0;
+
+    CHECK(cfgpack_parse_schema(map, strlen(map), &opts) == CFGPACK_OK);
+    CHECK(cfgpack_init(&ctx, &schema, values, 4, str_pool, sizeof(str_pool),
+                       str_offsets, 4) == CFGPACK_OK);
+
+    CHECK(cfgpack_get(&ctx, 1, &v) == CFGPACK_OK);
+    CHECK(cfgpack_set(&ctx, 2, &v) == CFGPACK_OK);
+    CHECK(cfgpack_set_str(&ctx, 1, "changed") == CFGPACK_OK);
+    CHECK(cfgpack_get_str(&ctx, 2, &out, &len) == CFGPACK_OK);
+    CHECK(len == 4 && strcmp(out, "aaaa") == 0);
+    LOG("str copy keeps its own bytes after the source changes (ok)");
+
+    CHECK(cfgpack_get(&ctx, 3, &v) == CFGPACK_OK);
+    CHECK(cfgpack_set_by_name(&ctx, "g", &v) == CFGPACK_OK);
+    CHECK(cfgpack_set_fstr(&ctx, 3, "zz") == CFGPACK_OK);
+    CHECK(cfgpack_get_fstr(&ctx, 4, &out, &flen) == CFGPACK_OK);
+    CHECK(flen == 4 && strcmp(out, "ffff") == 0);
+    LOG("fstr copy keeps its own bytes after the source changes (ok)");
+
+    /* Setting an entry to its own value is a harmless self-copy */
+    CHECK(cfgpack_get(&ctx, 2, &v) == CFGPACK_OK);
+    CHECK(cfgpack_set(&ctx, 2, &v) == CFGPACK_OK);
+    CHECK(cfgpack_get_str(&ctx, 2, &out, &len) == CFGPACK_OK);
+    CHECK(len == 4 && strcmp(out, "aaaa") == 0);
+    return TEST_OK;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Typed getters with a NULL output pointer -> ERR_ARGS
+ *
+ * Regression: the inline getters stored through the pointer unchecked.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+TEST_CASE(test_typed_getters_null_out) {
+    LOG_SECTION("typed getters reject a NULL output pointer");
+
+    static const char map[] = "t 1\n1 a u8 1\n2 b u16 1\n3 c u32 1\n4 d u64 1\n"
+                              "5 e i8 1\n6 f i16 1\n7 g i32 1\n8 h i64 1\n"
+                              "9 i f32 1.0\n10 j f64 1.0\n";
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[10];
+    cfgpack_value_t values[10];
+    cfgpack_parse_error_t err;
+    cfgpack_ctx_t ctx;
+    cfgpack_parse_opts_t opts = {&schema, entries, 10, values, NULL,
+                                 0,       NULL,    0,  &err};
+
+    CHECK(cfgpack_parse_schema(map, strlen(map), &opts) == CFGPACK_OK);
+    CHECK(cfgpack_init(&ctx, &schema, values, 10, NULL, 0, NULL, 0) ==
+          CFGPACK_OK);
+
+    CHECK(cfgpack_get_u8(&ctx, 1, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_u16(&ctx, 2, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_u32(&ctx, 3, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_u64(&ctx, 4, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_i8(&ctx, 5, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_i16(&ctx, 6, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_i32(&ctx, 7, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_i64(&ctx, 8, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_f32(&ctx, 9, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_f64(&ctx, 10, NULL) == CFGPACK_ERR_ARGS);
+    LOG("By-index getters return ERR_ARGS (ok)");
+
+    CHECK(cfgpack_get_u8_by_name(&ctx, "a", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_u16_by_name(&ctx, "b", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_u32_by_name(&ctx, "c", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_u64_by_name(&ctx, "d", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_i8_by_name(&ctx, "e", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_i16_by_name(&ctx, "f", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_i32_by_name(&ctx, "g", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_i64_by_name(&ctx, "h", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_f32_by_name(&ctx, "i", NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_get_f64_by_name(&ctx, "j", NULL) == CFGPACK_ERR_ARGS);
+    LOG("By-name getters return ERR_ARGS (ok)");
+    return TEST_OK;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * .map input: non-decimal float defaults and NUL bytes
+ *
+ * Regression: "nan" / "inf" defaults were accepted and then written to JSON
+ * as null (dropping the default), and a NUL inside a line silently hid the
+ * rest of that line from the tokenizer.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+TEST_CASE(test_map_float_literals_and_nul) {
+    LOG_SECTION(".map rejects nan/inf/hex floats and embedded NUL");
+
+    static const char *const bad_floats[] = {"t 1\n1 a f32 nan\n",
+                                             "t 1\n1 a f64 inf\n",
+                                             "t 1\n1 a f64 -inf\n",
+                                             "t 1\n1 a f32 0x1p3\n",
+                                             "t 1\n1 a f64 infinity\n"};
+    static const char good[] =
+        "t 1\n1 a f32 -1.5e-3\n2 b f64 +2.5E+2\n3 c f32 7\n";
+    static const char nul_mid[] = "t 1\n1 a u8 5\0 hidden junk\n2 b u8 6\n";
+    static const char nul_pad[] = "t 1\n1 a u8 5\n\0\0";
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[4];
+    cfgpack_value_t values[4];
+    cfgpack_parse_error_t err;
+    cfgpack_schema_measure_t m;
+    cfgpack_parse_opts_t opts = {&schema, entries, 4, values, NULL,
+                                 0,       NULL,    0, &err};
+
+    for (size_t i = 0; i < sizeof(bad_floats) / sizeof(bad_floats[0]); ++i) {
+        CHECK(cfgpack_parse_schema(bad_floats[i], strlen(bad_floats[i]),
+                                   &opts) == CFGPACK_ERR_PARSE);
+        CHECK(err.code == CFGPACK_PARSE_INVALID_DEFAULT && err.line == 2);
+    }
+    LOG("Non-decimal float defaults rejected (ok)");
+
+    CHECK(cfgpack_parse_schema(good, strlen(good), &opts) == CFGPACK_OK);
+    CHECK(values[0].v.f32 == -1.5e-3f && values[1].v.f64 == 250.0 &&
+          values[2].v.f32 == 7.0f);
+    LOG("Decimal float defaults still parse (ok)");
+
+    CHECK(cfgpack_parse_schema(nul_mid, sizeof(nul_mid) - 1, &opts) ==
+          CFGPACK_ERR_PARSE);
+    CHECK(err.code == CFGPACK_PARSE_UNEXPECTED_TOKEN && err.line == 2);
+    CHECK(cfgpack_schema_measure(nul_mid, sizeof(nul_mid) - 1, &m, &err) ==
+          CFGPACK_ERR_PARSE);
+    LOG("NUL inside a line rejected by parse and measure (ok)");
+
+    CHECK(cfgpack_parse_schema(nul_pad, sizeof(nul_pad), &opts) == CFGPACK_OK);
+    CHECK(schema.entry_count == 1);
+    LOG("Trailing NUL padding tolerated (ok)");
+    return TEST_OK;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
  * cfgpack_set with an integer outside the entry's width -> ERR_BOUNDS
  *
  * Regression: a raw U8 value of 300 used to be accepted.  pageout then
@@ -538,6 +797,17 @@ int main(void) {
                                  test_set_int_out_of_range()) != TEST_OK);
     overall |= (test_case_result("set_raw_str_bogus_offset",
                                  test_set_raw_str_bogus_offset()) != TEST_OK);
+    overall |= (test_case_result("parse_null_string_buffers",
+                                 test_parse_null_string_buffers()) != TEST_OK);
+    overall |= (test_case_result("init_rejects_unparsed_values",
+                                 test_init_rejects_unparsed_values()) !=
+                TEST_OK);
+    overall |= (test_case_result("set_raw_str_no_alias",
+                                 test_set_raw_str_no_alias()) != TEST_OK);
+    overall |= (test_case_result("typed_getters_null_out",
+                                 test_typed_getters_null_out()) != TEST_OK);
+    overall |= (test_case_result("map_float_literals_and_nul",
+                                 test_map_float_literals_and_nul()) != TEST_OK);
 
     if (overall == TEST_OK) {
         printf(COLOR_GREEN "ALL PASS" COLOR_RESET "\n");

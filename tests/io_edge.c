@@ -850,15 +850,17 @@ TEST_CASE(test_remap_defaults_restored) {
     /* Entry 2 (index 3) has a default value */
     new_entries[2].has_default = 1;
 
+    /* Pre-populate the default value in new_values[2] (simulating parser)
+     * cfgpack_init() rejects a defaulted entry whose value slot is not
+     * already typed, so this must come first. */
+    new_values[2].type = CFGPACK_TYPE_U8;
+    new_values[2].v.u64 = 99;
+    LOG("Pre-set default value: new_values[2] = u8(99)");
+
     CHECK(cfgpack_init(&old_ctx, &old_schema, old_values, 2, old_str_pool,
                        sizeof(old_str_pool), old_str_offsets, 0) == CFGPACK_OK);
     CHECK(cfgpack_init(&new_ctx, &new_schema, new_values, 3, new_str_pool,
                        sizeof(new_str_pool), new_str_offsets, 0) == CFGPACK_OK);
-
-    /* Pre-populate the default value in new_values[2] (simulating parser) */
-    new_values[2].type = CFGPACK_TYPE_U8;
-    new_values[2].v.u64 = 99;
-    LOG("Pre-set default value: new_values[2] = u8(99)");
 
     /* Set old schema values */
     CHECK(cfgpack_set_u8(&old_ctx, 1, 10) == CFGPACK_OK);
@@ -909,13 +911,15 @@ TEST_CASE(test_pagein_buf_defaults_restored) {
     make_schema(&schema, entries, 2);
     entries[1].has_default = 1;
 
-    CHECK(cfgpack_init(&ctx, &schema, values, 2, str_pool, sizeof(str_pool),
-                       str_offsets, 0) == CFGPACK_OK);
-
-    /* Pre-populate the default value (simulating parser) */
+    /* Pre-populate the default value (simulating parser)
+     * cfgpack_init() rejects a defaulted entry whose value slot is not
+     * already typed, so this must come first. */
     values[1].type = CFGPACK_TYPE_U8;
     values[1].v.u64 = 42;
     LOG("Pre-set default: values[1] = u8(42)");
+
+    CHECK(cfgpack_init(&ctx, &schema, values, 2, str_pool, sizeof(str_pool),
+                       str_offsets, 0) == CFGPACK_OK);
 
     /* Craft minimal msgpack: map(1) {key=1: val=77} */
     uint8_t buf[16];
@@ -973,15 +977,17 @@ TEST_CASE(test_remap_no_default_stays_absent) {
     new_entries[1].has_default = 0; /* explicitly no default */
     new_entries[2].has_default = 1; /* has default */
 
+    /* Pre-populate the default for entry 2 (index 3)
+     * cfgpack_init() rejects a defaulted entry whose value slot is not
+     * already typed, so this must come first. */
+    new_values[2].type = CFGPACK_TYPE_U8;
+    new_values[2].v.u64 = 55;
+    LOG("Pre-set default: new_values[2] = u8(55)");
+
     CHECK(cfgpack_init(&old_ctx, &old_schema, old_values, 1, old_str_pool,
                        sizeof(old_str_pool), old_str_offsets, 0) == CFGPACK_OK);
     CHECK(cfgpack_init(&new_ctx, &new_schema, new_values, 3, new_str_pool,
                        sizeof(new_str_pool), new_str_offsets, 0) == CFGPACK_OK);
-
-    /* Pre-populate the default for entry 2 (index 3) */
-    new_values[2].type = CFGPACK_TYPE_U8;
-    new_values[2].v.u64 = 55;
-    LOG("Pre-set default: new_values[2] = u8(55)");
 
     CHECK(cfgpack_set_u8(&old_ctx, 1, 77) == CFGPACK_OK);
     LOG("Set old value: 1=77");
@@ -1066,15 +1072,17 @@ TEST_CASE(test_remap_defaults_with_widening) {
                                        .has_default = 1};
     snprintf(new_entries[2].name, sizeof(new_entries[2].name), "c");
 
+    /* Pre-populate the default for entry 2 (index 22)
+     * cfgpack_init() rejects a defaulted entry whose value slot is not
+     * already typed, so this must come first. */
+    new_values[2].type = CFGPACK_TYPE_U16;
+    new_values[2].v.u64 = 500;
+    LOG("Pre-set default: new_values[2] = u16(500)");
+
     CHECK(cfgpack_init(&old_ctx, &old_schema, old_values, 2, old_str_pool,
                        sizeof(old_str_pool), old_str_offsets, 0) == CFGPACK_OK);
     CHECK(cfgpack_init(&new_ctx, &new_schema, new_values, 3, new_str_pool,
                        sizeof(new_str_pool), new_str_offsets, 0) == CFGPACK_OK);
-
-    /* Pre-populate the default for entry 2 (index 22) */
-    new_values[2].type = CFGPACK_TYPE_U16;
-    new_values[2].v.u64 = 500;
-    LOG("Pre-set default: new_values[2] = u16(500)");
 
     CHECK(cfgpack_set_u8(&old_ctx, 10, 200) == CFGPACK_OK);
     CHECK(cfgpack_set_u8(&old_ctx, 11, 150) == CFGPACK_OK);
@@ -1133,15 +1141,17 @@ TEST_CASE(test_remap_decoded_overrides_default) {
     new_schema.version = 2;
     new_entries[0].has_default = 1;
 
+    /* Pre-populate the default
+     * cfgpack_init() rejects a defaulted entry whose value slot is not
+     * already typed, so this must come first. */
+    new_values[0].type = CFGPACK_TYPE_U8;
+    new_values[0].v.u64 = 99;
+    LOG("Pre-set default: new_values[0] = u8(99)");
+
     CHECK(cfgpack_init(&old_ctx, &old_schema, old_values, 1, old_str_pool,
                        sizeof(old_str_pool), old_str_offsets, 0) == CFGPACK_OK);
     CHECK(cfgpack_init(&new_ctx, &new_schema, new_values, 1, new_str_pool,
                        sizeof(new_str_pool), new_str_offsets, 0) == CFGPACK_OK);
-
-    /* Pre-populate the default */
-    new_values[0].type = CFGPACK_TYPE_U8;
-    new_values[0].v.u64 = 99;
-    LOG("Pre-set default: new_values[0] = u8(99)");
 
     CHECK(cfgpack_set_u8(&old_ctx, 1, 42) == CFGPACK_OK);
     LOG("Set old value: 1=42");

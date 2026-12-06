@@ -113,7 +113,7 @@ Every boot loads the schema, then takes one of three paths depending on what's i
 Each schema entry requires a default value specification:
 - `NIL` — no default; value must be explicitly set before use
 - Integer literals: decimal (`0`, `42`, `-5`) or hexadecimal with a `0x` prefix (`0xFF`). Leading zeros are decimal, not octal; binary literals are not supported.
-- Float literals: `3.14`, `-1.5e-3`, `0.0`
+- Float literals: `3.14`, `-1.5e-3`, `0.0` (decimal only — `nan`, `inf` and hex floats are rejected, since JSON schemas cannot express them)
 - Quoted strings: `"hello"`, `""`, `"default value"`
 
 Entries with defaults are automatically marked as present when `cfgpack_init()` is called.
@@ -201,7 +201,7 @@ Output:
 Running tests...
 
   basic:          4/4 passed
-  core_edge:      13/13 passed
+  core_edge:      18/18 passed
   coverage:       27/27 passed
   decompress:     9/9 passed
   io_edge:        21/21 passed
@@ -218,7 +218,7 @@ Running tests...
   runtime:        24/24 passed
   wbuf_embedded:  1/1 passed
 
-TOTAL: 281/281 passed
+TOTAL: 286/286 passed
 ```
 
 ### Fuzz Testing

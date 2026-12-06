@@ -40,6 +40,7 @@ All build artifacts are placed under `build/`:
 | `build/out/` | Final outputs: static library, test binaries, tool binaries |
 | `build/json/` | Per-TU JSON fragments for `compile_commands.json` generation |
 | `build/docs/` | Generated documentation (Doxygen XML, Sphinx HTML) |
+| `build/variant/<name>/` | Separate `obj/`, `obj-hosted/` and `out/` trees for builds with non-default flags (`asan`, `coverage`, `su-O0`, `su-Os`), so they never mix with the normal build |
 
 ### Makefile Targets
 
@@ -56,10 +57,10 @@ All build artifacts are placed under `build/`:
 | `format` | Auto-format all source with clang-format |
 | `format-check` | Dry-run format check (fails on diff -- used by CI/hooks) |
 | `compile_commands` | Generate `compile_commands.json` from per-TU JSON fragments |
-| `stack-usage-O0` | Build at `-O0` with `-fstack-usage` and report per-function stack sizes |
-| `stack-usage-Os` | Build at `-Os` with `-fstack-usage` and report per-function stack sizes |
-| `test-asan` | Rebuild tests with ASan+UBSan and run the full test suite |
-| `coverage` | Rebuild with LLVM coverage, run tests, and generate report |
+| `stack-usage-O0` | Build at `-O0` with `-fstack-usage` (in `build/variant/su-O0/`) and report per-function stack sizes |
+| `stack-usage-Os` | Build at `-Os` with `-fstack-usage` (in `build/variant/su-Os/`) and report per-function stack sizes |
+| `test-asan` | Build tests with ASan+UBSan (in `build/variant/asan/`) and run the full test suite |
+| `coverage` | Build with LLVM coverage (in `build/variant/coverage/`), run tests, and generate report |
 | `clean` | Remove all build artifacts, compile_commands.json, fuzz corpora |
 | `clean-docs` | Remove generated docs and the Python venv |
 | `help` | List all targets with descriptions |
@@ -548,7 +549,7 @@ The Makefile provides two targets for analyzing per-function stack usage, useful
 - **`make stack-usage-O0`** -- Builds the core library at `-O0` (no optimization) with Clang's `-fstack-usage` flag, then collects and sorts all `.su` files by stack size (descending).
 - **`make stack-usage-Os`** -- Same at `-Os` (size-optimized, the default optimization level).
 
-Both targets do a `clean` first to ensure all TUs are rebuilt with the stack-usage flag. The output shows each function's stack frame size, allowing developers to identify hot spots and verify that the library stays within embedded stack budgets.
+Each target builds into its own tree under `build/variant/`, so the normal build in `build/obj/` and `build/out/` is left untouched. The output shows each function's stack frame size, allowing developers to identify hot spots and verify that the library stays within embedded stack budgets.
 
 ---
 

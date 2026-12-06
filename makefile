@@ -197,31 +197,38 @@ compile_commands: $(COREOBJ) $(HCOREOBJ) $(HOSTEDOBJ) ## Generate compile_comman
 		echo "compile_commands requires clang (-MJ); nothing generated"; \
 	fi
 
+# Builds with non-default flags each get their own tree under
+# $(BUILD)/variant/, so their objects are never reused by (or mistaken for) a
+# normal build.  Mixing them broke links (ASan objects in the tools) and left
+# an -O0 library that make considered up to date.
+VARIANT   := $(BUILD)/variant
+BASE_DEFS := -Wall -Wextra -std=c99 -DCFGPACK_LZ4 -DCFGPACK_HEATSHRINK -DCFGPACK_LITTLEFS
+
 SAN_FLAGS := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 
-test-asan: clean ## Rebuild tests with ASan+UBSan and run the full test suite
-	@$(MAKE) tests \
-		CFLAGS="-Wall -Wextra -std=c99 -O1 -g -DCFGPACK_LZ4 -DCFGPACK_HEATSHRINK -DCFGPACK_LITTLEFS $(SAN_FLAGS)" \
+test-asan: ## Build tests with ASan+UBSan (in build/variant/asan) and run the full test suite
+	@$(MAKE) tests BUILD=$(VARIANT)/asan \
+		CFLAGS="$(BASE_DEFS) -O1 -g $(SAN_FLAGS)" \
 		LDFLAGS="$(SAN_FLAGS)"
-	@scripts/run-tests.sh
+	@CFGPACK_BUILD_OUT=$(VARIANT)/asan/out scripts/run-tests.sh
 
 COV_FLAGS := -fprofile-instr-generate -fcoverage-mapping
 
-coverage: clean ## Rebuild with LLVM coverage, run tests, and generate report
-	@$(MAKE) tests \
-		CFLAGS="-Wall -Wextra -std=c99 -O0 -g -DCFGPACK_LZ4 -DCFGPACK_HEATSHRINK -DCFGPACK_LITTLEFS $(COV_FLAGS)" \
+coverage: ## Build with LLVM coverage (in build/variant/coverage), run tests, and generate report
+	@$(MAKE) tests BUILD=$(VARIANT)/coverage \
+		CFLAGS="$(BASE_DEFS) -O0 -g $(COV_FLAGS)" \
 		LDFLAGS="$(COV_FLAGS)"
-	@scripts/run-coverage.sh
+	@CFGPACK_BUILD_OUT=$(VARIANT)/coverage/out scripts/run-coverage.sh
 
-stack-usage-O0: clean ## Build with -fstack-usage at -O0 and report per-function stack sizes
-	@$(MAKE) all CFLAGS="-Wall -Wextra -std=c99 -DCFGPACK_LZ4 -DCFGPACK_HEATSHRINK -DCFGPACK_LITTLEFS -O0 -fstack-usage"
+stack-usage-O0: ## Build with -fstack-usage at -O0 (in build/variant/su-O0) and report per-function stack sizes
+	@$(MAKE) all BUILD=$(VARIANT)/su-O0 CFLAGS="$(BASE_DEFS) -O0 -fstack-usage"
 	@echo "--- Stack usage at -O0 ---"
-	@find $(OBJ) -name '*.su' -exec cat {} + | sort -t "$(TAB)" -k2 -n -r
+	@find $(VARIANT)/su-O0/obj -name '*.su' -exec cat {} + | sort -t "$(TAB)" -k2 -n -r
 
-stack-usage-Os: clean ## Build with -fstack-usage at -Os and report per-function stack sizes
-	@$(MAKE) all CFLAGS="-Wall -Wextra -std=c99 -DCFGPACK_LZ4 -DCFGPACK_HEATSHRINK -DCFGPACK_LITTLEFS -Os -fstack-usage"
+stack-usage-Os: ## Build with -fstack-usage at -Os (in build/variant/su-Os) and report per-function stack sizes
+	@$(MAKE) all BUILD=$(VARIANT)/su-Os CFLAGS="$(BASE_DEFS) -Os -fstack-usage"
 	@echo "--- Stack usage at -Os ---"
-	@find $(OBJ) -name '*.su' -exec cat {} + | sort -t "$(TAB)" -k2 -n -r
+	@find $(VARIANT)/su-Os/obj -name '*.su' -exec cat {} + | sort -t "$(TAB)" -k2 -n -r
 
 format: ## Auto-format all source files with clang-format
 	$(CLANG_FORMAT) -i $(FORMAT_FILES)

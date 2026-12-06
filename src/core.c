@@ -124,6 +124,31 @@ cfgpack_err_t cfgpack_init(cfgpack_ctx_t *ctx,
         return (CFGPACK_ERR_BOUNDS);
     }
 
+    /* Entries with defaults become present below, so their value slots must
+     * already hold what the schema parser wrote.  A fresh or mismatched
+     * values array would otherwise be exposed as typed garbage. */
+    for (size_t i = 0; i < schema->entry_count; ++i) {
+        const cfgpack_entry_t *e = &schema->entries[i];
+        const cfgpack_value_t *v = &values[i];
+
+        if (!e->has_default) {
+            continue;
+        }
+        if (v->type != e->type) {
+            return (CFGPACK_ERR_TYPE_MISMATCH);
+        }
+        if (e->type == CFGPACK_TYPE_STR &&
+            (v->v.str.offset != str_offsets[e->str_slot] ||
+             v->v.str.len > CFGPACK_STR_MAX)) {
+            return (CFGPACK_ERR_BOUNDS);
+        }
+        if (e->type == CFGPACK_TYPE_FSTR &&
+            (v->v.fstr.offset != str_offsets[e->str_slot] ||
+             v->v.fstr.len > CFGPACK_FSTR_MAX)) {
+            return (CFGPACK_ERR_BOUNDS);
+        }
+    }
+
     /* Set up context fields — values and str_pool already contain defaults
      * from schema parsing, so we must NOT zero them. */
     memset(ctx->present, 0, sizeof(ctx->present));
@@ -213,7 +238,43 @@ static cfgpack_err_t store_value(cfgpack_ctx_t *ctx,
         return (rc);
     }
     off = entry_offset(ctx->schema, entry);
-    ctx->values[off] = *value;
+
+    if (entry->type == CFGPACK_TYPE_STR || entry->type == CFGPACK_TYPE_FSTR) {
+        /* A raw string value only references pool bytes.  Copy them into
+         * this entry's own slot rather than storing the reference, which
+         * could alias another entry's slot (e.g. a value obtained from
+         * cfgpack_get() on a different entry). */
+        size_t src_off = (entry->type == CFGPACK_TYPE_STR)
+                             ? value->v.str.offset
+                             : value->v.fstr.offset;
+        size_t len = (entry->type == CFGPACK_TYPE_STR) ? value->v.str.len
+                                                       : value->v.fstr.len;
+        uint16_t pool_off;
+        char *dst;
+
+        if (entry->str_slot == CFGPACK_STR_SLOT_NONE ||
+            (size_t)entry->str_slot >= ctx->str_offsets_count) {
+            return (CFGPACK_ERR_BOUNDS);
+        }
+        pool_off = ctx->str_offsets[entry->str_slot];
+        if ((size_t)pool_off + len + 1 > ctx->str_pool_cap) {
+            return (CFGPACK_ERR_BOUNDS);
+        }
+        dst = ctx->str_pool + pool_off;
+        memmove(dst, ctx->str_pool + src_off, len);
+        dst[len] = '\0';
+
+        ctx->values[off].type = entry->type;
+        if (entry->type == CFGPACK_TYPE_STR) {
+            ctx->values[off].v.str.offset = pool_off;
+            ctx->values[off].v.str.len = (uint16_t)len;
+        } else {
+            ctx->values[off].v.fstr.offset = pool_off;
+            ctx->values[off].v.fstr.len = (uint8_t)len;
+        }
+    } else {
+        ctx->values[off] = *value;
+    }
     cfgpack_presence_set(ctx, off);
     return (CFGPACK_OK);
 }

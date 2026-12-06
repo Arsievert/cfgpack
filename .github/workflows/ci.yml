@@ -122,7 +122,16 @@ jobs:
       - name: Install s390x cross toolchain + qemu
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-s390x-linux-gnu qemu-user-static make
+          sudo apt-get install -y gcc-s390x-linux-gnu make
+          # Ubuntu 25.10+ dropped qemu-user-static: qemu-user is itself
+          # statically linked there and qemu-user-binfmt registers the
+          # binfmt_misc handlers.  Older images still need the -static one.
+          sudo apt-get install -y qemu-user-static \
+            || sudo apt-get install -y qemu-user qemu-user-binfmt
+          # The test script runs the s390x binaries directly, so fail here
+          # with a clear message if no handler got registered.
+          ls /proc/sys/fs/binfmt_misc/ | grep -q s390x \
+            || { echo "no binfmt_misc handler for s390x"; exit 1; }
       - name: Build tests for s390x (static, run via qemu binfmt)
         run: |
           make CC=s390x-linux-gnu-gcc AR=s390x-linux-gnu-ar tests \
