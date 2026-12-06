@@ -108,7 +108,7 @@ Run `make stack-usage-O0` or `make stack-usage-Os` to reproduce these measuremen
 | `cfgpack_msgpack_decode_str` | 64 | 0 | |
 | `cfgpack_msgpack_decode_map_header` | 48 | 0 | |
 
-### schema_parser.c — Schema parsing (setup-time only)
+### schema_map.c, schema_json.c, schema_msgpack.c — Schema parsing (setup-time only)
 
 Public API functions are thin wrappers that delegate to shared `_impl`
 functions. At `-Os`, most wrappers are inlined to 0 B. The `_impl` functions
@@ -198,7 +198,9 @@ CFGPACK_PRESENCE_BYTES = ceil(CFGPACK_MAX_ENTRIES / 8)
 
 At default 128 entries: 16 bytes in the context struct. This does not
 directly affect stack usage (the bitmap is in the context, not on the stack),
-but reducing it shrinks the context structure.
+but reducing it shrinks the context structure. It changes the layout of
+`cfgpack_ctx_t`, so build the library and the application with the same value
+(`make MAX_ENTRIES=<n>` for the library).
 
 ### `CFGPACK_SKIP_MAX_DEPTH` (default: 32)
 
@@ -222,7 +224,7 @@ Override at compile time:
 -DCFGPACK_SKIP_MAX_DEPTH=8
 ```
 
-### `MAX_LINE_LEN` (default: 256, internal to schema_parser.c)
+### `MAX_LINE_LEN` (default: 256, internal to schema_map.c)
 
 Controls the maximum line length for `.map` schema files. A buffer of
 this size exists on the stack in `parse_schema_map_impl()`. Reducing to

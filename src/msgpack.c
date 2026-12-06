@@ -10,8 +10,7 @@ void cfgpack_buf_init(cfgpack_buf_t *buf, uint8_t *storage, size_t cap) {
     buf->len = 0;
 }
 
-/* Measure semantics, matching wbuf_try_append: on overflow nothing is
- * written but len still advances, so a caller can learn the required size
+/* Measure semantics: on overflow nothing is written but len still advances, so a caller can learn the required size
  * from a buffer that was too small. */
 cfgpack_err_t cfgpack_buf_append(cfgpack_buf_t *buf,
                                  const void *src,

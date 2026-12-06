@@ -132,12 +132,14 @@ This flag is on by default in `CFLAGS`, and `src/io_littlefs.c` along with the v
 
 ### Compile-Time Limits
 
-Defined in `include/cfgpack/config.h` and overridable before including cfgpack headers:
+Defined in `include/cfgpack/config.h`. Both are compiled into the library, so override them on the compiler command line when building it, not in application code alone:
 
 | Macro | Default | Purpose |
 |-------|---------|---------|
 | `CFGPACK_MAX_ENTRIES` | 128 | Max schema entries; determines inline presence bitmap size |
 | `CFGPACK_SKIP_MAX_DEPTH` | 32 | Max nesting depth for msgpack skip (32 levels = 128 bytes stack) |
+
+`CFGPACK_MAX_ENTRIES` changes the layout of `cfgpack_ctx_t`, so it is part of the ABI: the application must be compiled with the same value as the library. `make MAX_ENTRIES=<n>` builds the library with `-DCFGPACK_MAX_ENTRIES=<n>`, and `cfgpack_init()` returns `CFGPACK_ERR_ARGS` on a mismatch.
 
 ---
 
@@ -152,7 +154,12 @@ src/decompress.c
 src/io.c
 src/io_littlefs.c
 src/msgpack.c
-src/schema_parser.c
+src/schema_common.c
+src/schema_json.c
+src/schema_map.c
+src/schema_msgpack.c
+src/schema_write_json.c
+src/schema_write_msgpack.c
 src/tokens.c
 src/wbuf.c
 third_party/lz4/lz4.c
@@ -597,7 +604,13 @@ cfgpack/
 │   ├── core.c                  #   Core get/set/init/pageout/pagein
 │   ├── crc32.c                 #   CRC-32C (Castagnoli) implementation
 │   ├── crc32.h                 #   CRC-32C internal header
-│   ├── schema_parser.c         #   .map and JSON schema parsing
+│   ├── schema_internal.h       #   Helpers shared by the schema files (internal)
+│   ├── schema_common.c         #   Shared schema helpers (sort, finalize, sizing)
+│   ├── schema_map.c            #   .map schema parser
+│   ├── schema_json.c           #   JSON schema parser
+│   ├── schema_msgpack.c        #   MessagePack schema parser
+│   ├── schema_write_json.c     #   JSON schema writer
+│   ├── schema_write_msgpack.c  #   MessagePack schema writer
 │   ├── msgpack.c               #   MessagePack codec
 │   ├── decompress.c            #   LZ4/heatshrink decompression
 │   ├── io.c                    #   Buffer I/O

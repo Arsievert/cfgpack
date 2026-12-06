@@ -21,7 +21,6 @@
 #define wbuf_put_int emb_wbuf_put_int
 #define wbuf_put_double emb_wbuf_put_double
 #define wbuf_put_float emb_wbuf_put_float
-#define wbuf_try_append emb_wbuf_try_append
 #include "../src/wbuf.c"
 
 /* Format @p val with the embedded formatter into @p out (NUL-terminated). */

@@ -61,18 +61,25 @@ static size_t entry_offset(const cfgpack_schema_t *schema,
     return (size_t)(entry - schema->entries);
 }
 
-cfgpack_err_t cfgpack_init(cfgpack_ctx_t *ctx,
-                           cfgpack_schema_t *schema,
-                           cfgpack_value_t *values,
-                           size_t values_count,
-                           char *str_pool,
-                           size_t str_pool_cap,
-                           uint16_t *str_offsets,
-                           size_t str_offsets_count) {
+cfgpack_err_t cfgpack_init_checked(cfgpack_ctx_t *ctx,
+                                   cfgpack_schema_t *schema,
+                                   cfgpack_value_t *values,
+                                   size_t values_count,
+                                   char *str_pool,
+                                   size_t str_pool_cap,
+                                   uint16_t *str_offsets,
+                                   size_t str_offsets_count,
+                                   size_t max_entries) {
     size_t pool_offset = 0;
     size_t str_slot = 0;
 
     if (!ctx || !schema) {
+        return (CFGPACK_ERR_ARGS);
+    }
+    /* The caller's cfgpack_ctx_t is laid out for its own CFGPACK_MAX_ENTRIES.
+     * If that differs from ours, every field after the presence bitmap sits
+     * at a different offset, so refuse before writing anything. */
+    if (max_entries != CFGPACK_MAX_ENTRIES) {
         return (CFGPACK_ERR_ARGS);
     }
     if ((!values && schema->entry_count > 0) ||

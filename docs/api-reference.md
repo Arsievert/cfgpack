@@ -344,7 +344,9 @@ typedef struct {
 
 /* Initialize runtime context. The values and string pool should already
  * contain defaults from schema parsing. Presence bitmap is embedded in
- * cfgpack_ctx_t (sized by CFGPACK_MAX_ENTRIES, default 128). */
+ * cfgpack_ctx_t (sized by CFGPACK_MAX_ENTRIES, default 128). Returns
+ * CFGPACK_ERR_ARGS if the caller and the library were compiled with
+ * different CFGPACK_MAX_ENTRIES values. */
 cfgpack_err_t cfgpack_init(cfgpack_ctx_t *ctx, cfgpack_schema_t *schema,
                            cfgpack_value_t *values, size_t values_count,
                            char *str_pool, size_t str_pool_cap,
@@ -362,6 +364,7 @@ cfgpack_err_t cfgpack_pagein_buf(cfgpack_ctx_t *ctx, const uint8_t *data, size_t
 
 /* Schema versioning and remapping */
 cfgpack_err_t cfgpack_peek_name(const uint8_t *data, size_t len, char *out_name, size_t out_cap);
+cfgpack_err_t cfgpack_peek_version(const uint8_t *data, size_t len, uint32_t *out_version);
 cfgpack_err_t cfgpack_pagein_remap(cfgpack_ctx_t *ctx, const uint8_t *data, size_t len,
                                     const cfgpack_remap_entry_t *remap, size_t remap_count);
 

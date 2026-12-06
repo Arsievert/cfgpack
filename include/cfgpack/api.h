@@ -32,6 +32,17 @@
 #define CFGPACK_INDEX_RESERVED_NAME 0
 
 /**
+ * @brief Reserved blob key for the schema version.
+ *
+ * cfgpack_pageout() stores the schema's version number under this key, right
+ * after the schema name.  The key lies outside the 16-bit entry index range,
+ * so it can never collide with a schema entry, and firmware built before the
+ * key existed skips it like any other unknown key.  Read it back with
+ * cfgpack_peek_version().
+ */
+#define CFGPACK_KEY_SCHEMA_VERSION 0x10000u
+
+/**
  * @brief Remap table entry for migrating config between schema versions.
  *
  * Used to translate indices from an old schema to a new schema when loading
@@ -116,16 +127,54 @@ static inline void cfgpack_presence_clear(cfgpack_ctx_t *ctx, size_t idx) {
  *         @p values does not reference its entry's pool slot;
  *         CFGPACK_ERR_TYPE_MISMATCH if an entry with a default has a value
  *         slot of a different type (i.e. @p values is not the array the
- *         schema parser filled).
+ *         schema parser filled).  Also CFGPACK_ERR_ARGS if the caller was
+ *         compiled with a different CFGPACK_MAX_ENTRIES than the library
+ *         (see cfgpack_init_checked()).
  */
-cfgpack_err_t cfgpack_init(cfgpack_ctx_t *ctx,
-                           cfgpack_schema_t *schema,
-                           cfgpack_value_t *values,
-                           size_t values_count,
-                           char *str_pool,
-                           size_t str_pool_cap,
-                           uint16_t *str_offsets,
-                           size_t str_offsets_count);
+static inline cfgpack_err_t cfgpack_init(cfgpack_ctx_t *ctx,
+                                         cfgpack_schema_t *schema,
+                                         cfgpack_value_t *values,
+                                         size_t values_count,
+                                         char *str_pool,
+                                         size_t str_pool_cap,
+                                         uint16_t *str_offsets,
+                                         size_t str_offsets_count);
+
+/**
+ * @brief cfgpack_init() with an explicit ABI check.
+ *
+ * CFGPACK_MAX_ENTRIES sizes the presence bitmap inside cfgpack_ctx_t, so the
+ * library and the application must agree on it or they disagree about the
+ * struct layout.  cfgpack_init() is an inline wrapper that passes the
+ * caller's CFGPACK_MAX_ENTRIES here; the library compares it with its own
+ * before touching @p ctx.  Call cfgpack_init() rather than this function.
+ *
+ * @param max_entries CFGPACK_MAX_ENTRIES as seen by the caller.
+ * @return As cfgpack_init(); CFGPACK_ERR_ARGS if @p max_entries differs from
+ *         the value the library was built with.
+ */
+cfgpack_err_t cfgpack_init_checked(cfgpack_ctx_t *ctx,
+                                   cfgpack_schema_t *schema,
+                                   cfgpack_value_t *values,
+                                   size_t values_count,
+                                   char *str_pool,
+                                   size_t str_pool_cap,
+                                   uint16_t *str_offsets,
+                                   size_t str_offsets_count,
+                                   size_t max_entries);
+
+static inline cfgpack_err_t cfgpack_init(cfgpack_ctx_t *ctx,
+                                         cfgpack_schema_t *schema,
+                                         cfgpack_value_t *values,
+                                         size_t values_count,
+                                         char *str_pool,
+                                         size_t str_pool_cap,
+                                         uint16_t *str_offsets,
+                                         size_t str_offsets_count) {
+    return cfgpack_init_checked(ctx, schema, values, values_count, str_pool,
+                                str_pool_cap, str_offsets, str_offsets_count,
+                                CFGPACK_MAX_ENTRIES);
+}
 
 /**
  * @brief No-op cleanup (buffers are caller-owned).
@@ -835,7 +884,9 @@ cfgpack_err_t cfgpack_get_fstr_by_name(const cfgpack_ctx_t *ctx,
  * @brief Encode present values into a MessagePack map in caller buffer.
  *
  * The schema name is automatically written at CFGPACK_INDEX_RESERVED_NAME (0)
- * to enable version detection when loading config from flash.
+ * and the schema version at CFGPACK_KEY_SCHEMA_VERSION, to enable version
+ * detection when loading config from flash (see cfgpack_peek_name() and
+ * cfgpack_peek_version()).
  *
  * @param ctx      Initialized context.
  * @param out      Output buffer for MessagePack payload.
@@ -885,6 +936,27 @@ cfgpack_err_t cfgpack_peek_name(const uint8_t *data,
                                 size_t out_cap);
 
 /**
+ * @brief Peek at the schema version stored in a MessagePack config blob.
+ *
+ * Reads the version number cfgpack_pageout() wrote under
+ * CFGPACK_KEY_SCHEMA_VERSION without fully decoding the blob.  Together with
+ * cfgpack_peek_name() this identifies the schema a blob was saved with, even
+ * when two schema versions share a name.  Like cfgpack_peek_name(), it does
+ * not verify the CRC.
+ *
+ * @param data        MessagePack config blob.
+ * @param len         Length of @p data in bytes.
+ * @param out_version Receives the schema version.
+ * @return CFGPACK_OK on success; CFGPACK_ERR_ARGS if @p out_version is NULL;
+ *         CFGPACK_ERR_DECODE if the blob is malformed or the stored value is
+ *         not a 32-bit unsigned integer; CFGPACK_ERR_MISSING if the blob has
+ *         no version (written by a library release that did not store one).
+ */
+cfgpack_err_t cfgpack_peek_version(const uint8_t *data,
+                                   size_t len,
+                                   uint32_t *out_version);
+
+/**
  * @brief Decode from a MessagePack buffer into the context with index remapping.
  *
  * Use this when loading config from flash that may have been saved by a
@@ -892,7 +964,8 @@ cfgpack_err_t cfgpack_peek_name(const uint8_t *data,
  * translates old indices to new indices.
  *
  * Behavior:
- * - Key 0 (schema name) is skipped (not loaded as a config value)
+ * - Key 0 (schema name) and CFGPACK_KEY_SCHEMA_VERSION are skipped (not
+ *   loaded as config values, and not compared with the context's schema)
  * - Keys in remap table are translated to new indices
  * - Keys not in schema (after remapping) are silently ignored
  * - A key that is not in the remap table but whose index is the new_index

@@ -32,11 +32,22 @@
 /**
  * @brief Maximum number of schema entries supported.
  *
- * This determines the size of the inline presence bitmap in cfgpack_ctx_t.
- * Override by defining CFGPACK_MAX_ENTRIES before including cfgpack headers.
+ * This determines the size of the inline presence bitmap in cfgpack_ctx_t,
+ * and therefore the layout of that struct.  It is part of the library ABI:
+ * the library and every translation unit that includes the cfgpack headers
+ * must be compiled with the same value.  Set it on the compiler command line
+ * for both (`make MAX_ENTRIES=256` builds the library with
+ * `-DCFGPACK_MAX_ENTRIES=256`); defining it in application code alone is not
+ * enough.  cfgpack_init() detects a mismatch and returns CFGPACK_ERR_ARGS.
  */
 #ifndef CFGPACK_MAX_ENTRIES
   #define CFGPACK_MAX_ENTRIES 128
+#endif
+
+/* Config blobs use a msgpack map16 header (at most 65535 pairs) holding one
+ * pair per present entry plus the reserved name and version keys. */
+#if CFGPACK_MAX_ENTRIES < 1 || CFGPACK_MAX_ENTRIES > 65533
+  #error "CFGPACK_MAX_ENTRIES must be between 1 and 65533"
 #endif
 
 /**

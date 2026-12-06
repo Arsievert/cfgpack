@@ -382,8 +382,7 @@ cfgpack_err_t cfgpack_schema_parse_msgpack(const uint8_t *data,
  *                 cfgpack_schema_write_json()).
  * @param err      Optional error info on failure.
  * @return CFGPACK_OK on success; CFGPACK_ERR_ARGS if ctx is NULL;
- *         CFGPACK_ERR_ENCODE if buffer too small or the schema has more
- *         entries than the msgpack array header can describe.
+ *         CFGPACK_ERR_ENCODE if buffer too small.
  */
 cfgpack_err_t cfgpack_schema_write_msgpack(const cfgpack_ctx_t *ctx,
                                            uint8_t *out,

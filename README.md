@@ -18,7 +18,7 @@ A MessagePack-based configuration library for embedded systems.
 - Encodes/decodes MessagePack maps; pageout to buffer or file, pagein from buffer or file, with size caps.
 - **CRC-32C integrity checking**: All serialized blobs include a 4-byte CRC-32C (Castagnoli) trailer, verified automatically on pagein.
 - **Measure-then-allocate**: `cfgpack_pageout_measure()` computes exact serialized size before encoding, matching the existing schema measure pattern.
-- **Schema versioning**: Embeds schema name in serialized blobs for version detection.
+- **Schema versioning**: Embeds the schema name and version number in serialized blobs for version detection (`cfgpack_peek_name()`, `cfgpack_peek_version()`).
 - **Remapping**: Migrates config between schema versions with index remapping, type widening, and automatic default restoration for new entries.
 
 ## Recommended Workflow
@@ -74,7 +74,7 @@ CFGPack uses two distinct binary formats — they are not interchangeable:
 | **Produced by** | `cfgpack_schema_write_msgpack()` / `cfgpack-schema-pack` tool | `cfgpack_pageout()` |
 | **Consumed by** | `cfgpack_schema_parse_msgpack()` | `cfgpack_pagein_buf()` / `cfgpack_pagein_remap()` |
 | **CRC-32C** | No | Yes (4-byte little-endian trailer) |
-| **Contains** | Entry definitions (indices, names, types, defaults) | Runtime values keyed by index |
+| **Contains** | Entry definitions (indices, names, types, defaults) | Schema name and version, then runtime values keyed by index |
 | **When used** | Boot — load schema from firmware image | Runtime — persist and restore config values |
 | **Compression** | Decompress with LZ4/heatshrink directly | `cfgpack_pagein_lz4()` / `cfgpack_pagein_heatshrink()` |
 
@@ -86,7 +86,7 @@ Every boot loads the schema, then takes one of three paths depending on what's i
 
 **Same-version boot** — Flash contains a config blob from `cfgpack_pageout()`. Call `cfgpack_pagein_buf()` to load it. CRC-32C is verified automatically — if corrupt, `CFGPACK_ERR_CRC` is returned and the app can fall back to defaults.
 
-**Firmware upgrade** — Flash contains a config blob from an older schema version. Load the new schema (already part of firmware), call `cfgpack_peek_name()` to identify the old version, select a remap table, and call `cfgpack_pagein_remap()` to load old values with index translation. Type widening is automatic; removed entries are skipped; new entries keep schema defaults. See [Schema Versioning](docs/versioning.md) and [`examples/fleet_gateway/`](examples/fleet_gateway/).
+**Firmware upgrade** — Flash contains a config blob from an older schema version. Load the new schema (already part of firmware), call `cfgpack_peek_name()` and `cfgpack_peek_version()` to identify the old version, select a remap table, and call `cfgpack_pagein_remap()` to load old values with index translation. Type widening is automatic; removed entries are skipped; new entries keep schema defaults. See [Schema Versioning](docs/versioning.md) and [`examples/fleet_gateway/`](examples/fleet_gateway/).
 
 ## Documentation
 
@@ -156,7 +156,7 @@ vehicle 1
   - `decompress.h` — optional LZ4/heatshrink decompression support.
   - `io_file.h` — optional FILE*-based convenience wrappers for desktop/POSIX systems.
   - `io_littlefs.h` — optional LittleFS-based convenience wrappers for flash storage.
-- `src/` — library implementation (`core.c`, `crc32.c`, `io.c`, `io_file.c`, `io_littlefs.c`, `msgpack.c`, `schema_parser.c`, `tokens.c`, `wbuf.c`, `decompress.c`).
+- `src/` — library implementation (`core.c`, `crc32.c`, `io.c`, `io_file.c`, `io_littlefs.c`, `msgpack.c`, `schema_common.c`, `schema_map.c`, `schema_json.c`, `schema_msgpack.c`, `schema_write_json.c`, `schema_write_msgpack.c`, `tokens.c`, `wbuf.c`, `decompress.c`).
 - `tests/` — C test programs plus sample data under `tests/data/`.
 - `tools/` — CLI tools source (`cfgpack-compress.c` for LZ4/heatshrink compression, `cfgpack-schema-pack.c` for converting schemas to msgpack binary, `cfgpack-schema-validate.c` for schema validation).
 - `examples/` — complete usage examples (`allocate-once/`, `datalogger/`, `flash_config/`, `fleet_gateway/`, `low_memory/`, `sensor_hub/`).
@@ -173,6 +173,17 @@ make tools        # builds CLI tools (cfgpack-compress, cfgpack-schema-pack, cfg
 make tools-test   # smoke-tests the CLI tools end to end
 make examples     # builds every example under examples/
 ```
+
+Each schema format is a separate object in the archive (`schema_map.o`,
+`schema_json.o`, `schema_msgpack.o`, plus the two writers), so a device that
+only calls `cfgpack_schema_parse_msgpack()` does not link the text parsers or
+`strtod()`.
+
+`CFGPACK_MAX_ENTRIES` (default 128) sizes `cfgpack_ctx_t` and is therefore part
+of the ABI: build the library and the application with the same value.
+`make MAX_ENTRIES=256` builds the library with `-DCFGPACK_MAX_ENTRIES=256`; pass
+the same define when compiling your application. `cfgpack_init()` returns
+`CFGPACK_ERR_ARGS` if the two disagree.
 
 ### Build Modes
 
@@ -215,10 +226,10 @@ Running tests...
   null_args:      45/45 passed
   parser_bounds:  24/24 passed
   parser:         8/8 passed
-  runtime:        24/24 passed
+  runtime:        26/26 passed
   wbuf_embedded:  1/1 passed
 
-TOTAL: 286/286 passed
+TOTAL: 288/288 passed
 ```
 
 ### Fuzz Testing

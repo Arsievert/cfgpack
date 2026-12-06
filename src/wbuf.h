@@ -10,8 +10,6 @@
  * patterns without heap allocation.
  */
 
-#include "cfgpack/error.h"
-
 #include <stddef.h>
 
 /**
@@ -109,23 +107,5 @@ void wbuf_put_double(wbuf_t *w, double val);
  * @param val Value to format.
  */
 void wbuf_put_float(wbuf_t *w, float val);
-
-/**
- * @brief Append @p n bytes from @p src, failing on overflow.
- *
- * Unlike @ref wbuf_append, this function does @b not perform partial writes.
- * If the data does not fit, no bytes are written and an error is returned,
- * but @c w->len is still advanced by @p n so that it tracks the total size
- * needed (the measure pattern used by cfgpack_pageout_measure).  Once
- * overflowed, @c w->len exceeds @c w->cap and must not be used as a count of
- * bytes actually written.  This is intended for binary serialization
- * (e.g. MessagePack) where truncation would produce corrupt output.
- *
- * @param w   Write buffer.
- * @param src Source data to append.
- * @param n   Number of bytes to append.
- * @return CFGPACK_OK on success; CFGPACK_ERR_ENCODE if capacity exceeded.
- */
-cfgpack_err_t wbuf_try_append(wbuf_t *w, const void *src, size_t n);
 
 #endif /* CFGPACK_WBUF_H */

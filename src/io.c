@@ -74,15 +74,15 @@ static cfgpack_err_t pageout_impl(const cfgpack_ctx_t *ctx,
     }
 
     /* Overflow (ERR_ENCODE) is tolerated everywhere below: the buffer keeps
-     * counting so the caller learns the required size.  Any other error
-     * from the header encoder (count out of range) is real. */
-    err = cfgpack_msgpack_encode_map_header(buf, (uint32_t)(present_count + 1));
-    if (err != CFGPACK_OK && err != CFGPACK_ERR_ENCODE) {
-        return (err);
-    }
+     * counting so the caller learns the required size.  The pair count
+     * cannot exceed what a map16 header holds: config.h caps
+     * CFGPACK_MAX_ENTRIES well below 65535. */
+    cfgpack_msgpack_encode_map_header(buf, (uint32_t)(present_count + 2));
     cfgpack_msgpack_encode_uint_key(buf, CFGPACK_INDEX_RESERVED_NAME);
     cfgpack_msgpack_encode_str(buf, ctx->schema->map_name,
                                strlen(ctx->schema->map_name));
+    cfgpack_msgpack_encode_uint_key(buf, CFGPACK_KEY_SCHEMA_VERSION);
+    cfgpack_msgpack_encode_uint64(buf, ctx->schema->version);
 
     for (size_t i = 0; i < ctx->schema->entry_count; ++i) {
         const cfgpack_entry_t *e = &ctx->schema->entries[i];
@@ -213,6 +213,50 @@ cfgpack_err_t cfgpack_peek_name(const uint8_t *data,
     }
 
     /* Key 0 not found */
+    return (CFGPACK_ERR_MISSING);
+}
+
+cfgpack_err_t cfgpack_peek_version(const uint8_t *data,
+                                   size_t len,
+                                   uint32_t *out_version) {
+    uint32_t map_count;
+    cfgpack_reader_t r;
+
+    if (!out_version) {
+        return (CFGPACK_ERR_ARGS);
+    }
+    if (!data || len < CFGPACK_CRC_SIZE) {
+        return (CFGPACK_ERR_DECODE);
+    }
+    len -= CFGPACK_CRC_SIZE;
+
+    cfgpack_reader_init(&r, data, len);
+    if (cfgpack_msgpack_decode_map_header(&r, &map_count) != CFGPACK_OK) {
+        return (CFGPACK_ERR_DECODE);
+    }
+
+    for (uint32_t i = 0; i < map_count; ++i) {
+        uint64_t key;
+        if (cfgpack_msgpack_decode_uint64(&r, &key) != CFGPACK_OK) {
+            return (CFGPACK_ERR_DECODE);
+        }
+
+        if (key == CFGPACK_KEY_SCHEMA_VERSION) {
+            uint64_t version;
+            if (cfgpack_msgpack_decode_uint64(&r, &version) != CFGPACK_OK ||
+                version > UINT32_MAX) {
+                return (CFGPACK_ERR_DECODE);
+            }
+            *out_version = (uint32_t)version;
+            return (CFGPACK_OK);
+        }
+
+        if (cfgpack_msgpack_skip_value(&r) != CFGPACK_OK) {
+            return (CFGPACK_ERR_DECODE);
+        }
+    }
+
+    /* Blob predates the version key */
     return (CFGPACK_ERR_MISSING);
 }
 
@@ -563,8 +607,9 @@ static cfgpack_err_t pagein_pass(cfgpack_ctx_t *ctx,
             continue;
         }
 
-        /* Keys above the schema index range cannot come from cfgpack_pageout;
-         * skip them like any other unknown key rather than letting the
+        /* Keys above the schema index range are not entries: this covers
+         * CFGPACK_KEY_SCHEMA_VERSION and anything a future release adds.
+         * Skip them like any other unknown key rather than letting the
          * uint16_t cast alias a valid index. */
         if (key > UINT16_MAX) {
             if (cfgpack_msgpack_skip_value(&r) != CFGPACK_OK) {

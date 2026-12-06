@@ -10,6 +10,15 @@ CFLAGS_HOSTED := $(CFLAGS) -DCFGPACK_HOSTED
 LDFLAGS       :=
 LDLIBS        :=
 
+# CFGPACK_MAX_ENTRIES is part of the ABI (it sizes cfgpack_ctx_t), so the
+# library and the application must agree.  `make MAX_ENTRIES=256` builds the
+# library with it; compile the application with the same
+# -DCFGPACK_MAX_ENTRIES=256.  Left empty, config.h's default (128) applies.
+MAX_ENTRIES ?=
+ifneq ($(strip $(MAX_ENTRIES)),)
+  CPPFLAGS += -DCFGPACK_MAX_ENTRIES=$(MAX_ENTRIES)
+endif
+
 # Set WERROR=-Werror (CI does) to fail on warnings in project code.  Vendored
 # third_party sources are exempt below.
 WERROR ?=
@@ -56,7 +65,12 @@ CORESRC := src/core.c                   \
            src/io.c                     \
            src/io_littlefs.c            \
            src/msgpack.c                \
-           src/schema_parser.c          \
+           src/schema_common.c          \
+           src/schema_json.c            \
+           src/schema_map.c             \
+           src/schema_msgpack.c         \
+           src/schema_write_json.c      \
+           src/schema_write_msgpack.c   \
            src/tokens.c                 \
            src/wbuf.c                   \
            third_party/lz4/lz4.c        \

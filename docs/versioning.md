@@ -2,8 +2,8 @@
 
 CFGPack supports firmware upgrades where the configuration schema changes between versions. This is handled through:
 
-1. **Schema name embedding**: The schema name is automatically stored at reserved index 0 in serialized blobs
-2. **Version detection**: Read the schema name from a blob to determine which schema version created it
+1. **Schema name and version embedding**: The schema name is automatically stored at reserved index 0 in serialized blobs, and the schema version number under the reserved key `CFGPACK_KEY_SCHEMA_VERSION`
+2. **Version detection**: Read the schema name and version from a blob to determine which schema version created it
 3. **Index remapping**: Map old indices to new indices when loading config from an older schema version
 4. **Type widening**: Automatically coerce values to wider types (e.g., u8 → u16) during remapping
 
@@ -28,6 +28,22 @@ if (err == CFGPACK_OK) {
     printf("No schema name in blob (legacy format)\n");
 }
 ```
+
+The version number from the schema header (`vehicle 2` → `2`) is stored as well, so two schema versions may share a name. Read it with `cfgpack_peek_version()`:
+
+```c
+uint32_t version;
+err = cfgpack_peek_version(blob, blob_len, &version);
+if (err == CFGPACK_OK) {
+    printf("Config was created with schema version: %u\n", (unsigned)version);
+} else if (err == CFGPACK_ERR_MISSING) {
+    /* Blob was written by a library release that did not store the version */
+}
+```
+
+The version is stored under `CFGPACK_KEY_SCHEMA_VERSION` (`0x10000`), which is outside the 16-bit entry index range. That keeps the format compatible in both directions: older firmware skips the key as unknown, and newer firmware loads older blobs that lack it (`cfgpack_peek_version()` returns `CFGPACK_ERR_MISSING`). It costs 6–10 bytes per blob.
+
+Neither the name nor the version is checked by `cfgpack_pagein_buf()` or `cfgpack_pagein_remap()` — a blob from any schema is loaded by index. Comparing them against the running schema and choosing a remap table is the application's job.
 
 ## Migrating Between Schema Versions
 

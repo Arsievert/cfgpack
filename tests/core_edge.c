@@ -668,7 +668,7 @@ TEST_CASE(test_map_float_literals_and_nul) {
                                              "t 1\n1 a f32 0x1p3\n",
                                              "t 1\n1 a f64 infinity\n"};
     static const char good[] =
-        "t 1\n1 a f32 -1.5e-3\n2 b f64 +2.5E+2\n3 c f32 7\n";
+        "t 1\n1 a f32 -2.5e-1\n2 b f64 +2.5E+2\n3 c f32 7\n";
     static const char nul_mid[] = "t 1\n1 a u8 5\0 hidden junk\n2 b u8 6\n";
     static const char nul_pad[] = "t 1\n1 a u8 5\n\0\0";
     cfgpack_schema_t schema;
@@ -687,7 +687,10 @@ TEST_CASE(test_map_float_literals_and_nul) {
     LOG("Non-decimal float defaults rejected (ok)");
 
     CHECK(cfgpack_parse_schema(good, strlen(good), &opts) == CFGPACK_OK);
-    CHECK(values[0].v.f32 == -1.5e-3f && values[1].v.f64 == 250.0 &&
+    /* Exactly representable values only: on x87 (32-bit x86) a constant
+     * like -1.5e-3f is evaluated in extended precision and does not compare
+     * equal to the float that was stored. */
+    CHECK(values[0].v.f32 == -0.25f && values[1].v.f64 == 250.0 &&
           values[2].v.f32 == 7.0f);
     LOG("Decimal float defaults still parse (ok)");
 

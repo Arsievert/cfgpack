@@ -27,7 +27,12 @@ LIBSRC := $(ROOT)/src/core.c           \
           $(ROOT)/src/decompress.c      \
           $(ROOT)/src/io.c              \
           $(ROOT)/src/msgpack.c         \
-          $(ROOT)/src/schema_parser.c   \
+          $(ROOT)/src/schema_common.c   \
+          $(ROOT)/src/schema_json.c     \
+          $(ROOT)/src/schema_map.c      \
+          $(ROOT)/src/schema_msgpack.c  \
+          $(ROOT)/src/schema_write_json.c \
+          $(ROOT)/src/schema_write_msgpack.c \
           $(ROOT)/src/tokens.c          \
           $(ROOT)/src/wbuf.c            \
           $(ROOT)/src/io_file.c         \

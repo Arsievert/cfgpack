@@ -362,17 +362,23 @@ TEST_CASE(test_pageout_empty_map) {
     LOG_HEX("Output buffer", buf, len);
 
     LOG("Verifying output structure:");
-    LOG("  Expected: map(1), key=0, fixstr(4), 'test', CRC32(4)");
-    CHECK(len == 11);
-    LOG("  len = 11 (correct: 7 msgpack + 4 CRC)");
-    CHECK(buf[0] == 0x81); /* map of 1 */
-    LOG("  buf[0] = 0x81 (map of 1)");
+    LOG("  Expected: map(2), key=0, fixstr(4), 'test', key=0x10000, 1, "
+        "CRC32(4)");
+    CHECK(len == 17);
+    LOG("  len = 17 (correct: 13 msgpack + 4 CRC)");
+    CHECK(buf[0] == 0x82); /* map of 2: name + version */
+    LOG("  buf[0] = 0x82 (map of 2)");
     CHECK(buf[1] == 0x00); /* key 0 */
     LOG("  buf[1] = 0x00 (key 0 = schema name)");
     CHECK(buf[2] == 0xa4); /* fixstr of len 4 */
     LOG("  buf[2] = 0xa4 (fixstr len 4)");
     CHECK(memcmp(&buf[3], "test", 4) == 0);
     LOG("  buf[3..6] = 'test'");
+    /* uint32 key 0x00010000, then the schema version (1) as a fixint */
+    CHECK(buf[7] == 0xce && buf[8] == 0x00 && buf[9] == 0x01 &&
+          buf[10] == 0x00 && buf[11] == 0x00);
+    CHECK(buf[12] == 0x01);
+    LOG("  buf[7..12] = key CFGPACK_KEY_SCHEMA_VERSION, version 1");
 
     LOG("Test completed successfully");
     return (TEST_OK);
@@ -410,9 +416,10 @@ TEST_CASE(test_pageout_min_buffer) {
     LOG("Pageout succeeded, len = %zu", len);
     LOG_HEX("Output buffer", buf, len);
 
-    /* map(2) + key0 + "x" + key1 + u8 = 6 bytes, plus 4-byte CRC = 10 */
+    /* map(3) + key0 + "x" + version key (5) + version (1) + key1 + u8
+     * = 12 bytes, plus 4-byte CRC = 16 */
     CHECK(cfgpack_pageout_measure(&ctx, &need) == CFGPACK_OK);
-    CHECK(need == 10 && len == need);
+    CHECK(need == 16 && len == need);
     LOG("Measured minimum = %zu bytes", need);
 
     LOG("Pageout with exactly %zu bytes must succeed", need);
@@ -663,6 +670,109 @@ TEST_CASE(test_peek_name) {
     LOG("Name matches expected 'myschema'");
 
     LOG("Test completed successfully");
+    return (TEST_OK);
+}
+
+TEST_CASE(test_peek_version) {
+    LOG_SECTION("Peek schema version from blob");
+
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[1];
+    cfgpack_ctx_t ctx;
+    cfgpack_value_t values[1];
+    uint8_t buf[64];
+    uint8_t old_blob[16];
+    cfgpack_buf_t b;
+    size_t len = 0;
+    size_t old_len;
+    uint32_t version = 0;
+    char name[32];
+    char str_pool[1];
+    uint16_t str_offsets[1];
+    uint8_t v8 = 0;
+
+    make_schema(&schema, entries, 1);
+    snprintf(schema.map_name, sizeof(schema.map_name), "cfg");
+    schema.version = 70000; /* needs a uint32 on the wire */
+    CHECK(cfgpack_init(&ctx, &schema, values, 1, str_pool, sizeof(str_pool),
+                       str_offsets, 0) == CFGPACK_OK);
+    CHECK(cfgpack_set_u8(&ctx, 1, 9) == CFGPACK_OK);
+    CHECK(cfgpack_pageout(&ctx, buf, sizeof(buf), &len) == CFGPACK_OK);
+    LOG_HEX("Output buffer", buf, len);
+
+    CHECK(cfgpack_peek_version(buf, len, &version) == CFGPACK_OK);
+    CHECK(version == 70000);
+    LOG("Peeked version: %" PRIu32, version);
+
+    /* The name is still found, and the version key does not disturb the
+     * load: it is skipped, not treated as an entry. */
+    CHECK(cfgpack_peek_name(buf, len, name, sizeof(name)) == CFGPACK_OK);
+    CHECK(strcmp(name, "cfg") == 0);
+    CHECK(cfgpack_set_u8(&ctx, 1, 0) == CFGPACK_OK);
+    CHECK(cfgpack_pagein_buf(&ctx, buf, len) == CFGPACK_OK);
+    CHECK(cfgpack_get_u8(&ctx, 1, &v8) == CFGPACK_OK && v8 == 9);
+    LOG("Blob with version key round-trips through pagein (ok)");
+
+    CHECK(cfgpack_peek_version(buf, len, NULL) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_peek_version(NULL, len, &version) == CFGPACK_ERR_DECODE);
+    CHECK(cfgpack_peek_version(buf, 2, &version) == CFGPACK_ERR_DECODE);
+
+    /* A blob written before the version key existed: name + one value */
+    cfgpack_buf_init(&b, old_blob, sizeof(old_blob));
+    cfgpack_msgpack_encode_map_header(&b, 2);
+    cfgpack_msgpack_encode_uint_key(&b, 0);
+    cfgpack_msgpack_encode_str(&b, "cfg", 3);
+    cfgpack_msgpack_encode_uint_key(&b, 1);
+    cfgpack_msgpack_encode_uint64(&b, 42);
+    old_len = b.len;
+    test_append_crc(old_blob, &old_len);
+    CHECK(cfgpack_peek_version(old_blob, old_len, &version) ==
+          CFGPACK_ERR_MISSING);
+    CHECK(cfgpack_pagein_buf(&ctx, old_blob, old_len) == CFGPACK_OK);
+    CHECK(cfgpack_get_u8(&ctx, 1, &v8) == CFGPACK_OK && v8 == 42);
+    LOG("Pre-version blob: peek reports MISSING, pagein still loads (ok)");
+
+    /* A version value that is not a uint32 is malformed */
+    cfgpack_buf_init(&b, old_blob, sizeof(old_blob));
+    cfgpack_msgpack_encode_map_header(&b, 1);
+    cfgpack_msgpack_encode_uint_key(&b, CFGPACK_KEY_SCHEMA_VERSION);
+    cfgpack_msgpack_encode_str(&b, "x", 1);
+    old_len = b.len;
+    test_append_crc(old_blob, &old_len);
+    CHECK(cfgpack_peek_version(old_blob, old_len, &version) ==
+          CFGPACK_ERR_DECODE);
+
+    return (TEST_OK);
+}
+
+TEST_CASE(test_init_abi_mismatch) {
+    LOG_SECTION("cfgpack_init rejects a caller built with another MAX_ENTRIES");
+
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[1];
+    cfgpack_ctx_t ctx;
+    cfgpack_value_t values[1];
+    char str_pool[1];
+    uint16_t str_offsets[1];
+
+    make_schema(&schema, entries, 1);
+    memset(&ctx, 0xAA, sizeof(ctx));
+
+    CHECK(cfgpack_init_checked(&ctx, &schema, values, 1, str_pool,
+                               sizeof(str_pool), str_offsets, 0,
+                               CFGPACK_MAX_ENTRIES + 64) == CFGPACK_ERR_ARGS);
+    CHECK(cfgpack_init_checked(&ctx, &schema, values, 1, str_pool,
+                               sizeof(str_pool), str_offsets, 0,
+                               CFGPACK_MAX_ENTRIES / 2) == CFGPACK_ERR_ARGS);
+    /* The context must not have been written through a mismatched layout */
+    for (size_t i = 0; i < sizeof(ctx); ++i) {
+        CHECK(((const uint8_t *)&ctx)[i] == 0xAA);
+    }
+    LOG("Mismatched CFGPACK_MAX_ENTRIES rejected, ctx untouched (ok)");
+
+    CHECK(cfgpack_init_checked(&ctx, &schema, values, 1, str_pool,
+                               sizeof(str_pool), str_offsets, 0,
+                               CFGPACK_MAX_ENTRIES) == CFGPACK_OK);
     return (TEST_OK);
 }
 
@@ -1195,6 +1305,10 @@ int main(void) {
 
     /* Remapping feature tests */
     overall |= (test_case_result("peek_name", test_peek_name()) != TEST_OK);
+    overall |= (test_case_result("peek_version", test_peek_version()) !=
+                TEST_OK);
+    overall |= (test_case_result("init_abi_mismatch",
+                                 test_init_abi_mismatch()) != TEST_OK);
     overall |= (test_case_result("peek_name_missing",
                                  test_peek_name_missing()) != TEST_OK);
     overall |= (test_case_result("peek_name_bounds", test_peek_name_bounds()) !=
