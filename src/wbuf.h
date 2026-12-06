@@ -91,7 +91,7 @@ void wbuf_put_int(wbuf_t *w, long long val);
  * On hosted builds (@c CFGPACK_HOSTED) this uses @c snprintf with
  * <tt>"%.17g"</tt> formatting.  On embedded builds a minimal integer +
  * fractional digit formatter is used (up to 9 fractional digits, trailing
- * zeros trimmed).
+ * zeros trimmed, with a decimal exponent for very large or small values).
  *
  * @param w   Write buffer.
  * @param val Value to format.

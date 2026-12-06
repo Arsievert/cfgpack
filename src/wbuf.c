@@ -80,6 +80,7 @@ void wbuf_put_double(wbuf_t *w, double val) {
     double frac;
     uint64_t frac_int;
     char digits[9];
+    int exp10 = 0;
     int ndigits;
 
     /* NaN and infinity: match what the hosted %g path prints.  Casting
@@ -92,11 +93,22 @@ void wbuf_put_double(wbuf_t *w, double val) {
         wbuf_putc(w, '-');
         val = -val;
     }
-    /* Values >= 2^64 (including +inf) are outside this formatter's domain;
-     * the uint64_t cast below would be UB. */
-    if (val >= 18446744073709551616.0) {
+    if (val - val != 0) { /* infinity: the scaling below would never end */
         wbuf_puts(w, "inf");
         return;
+    }
+    /* Scale into the range the integer/fraction split below can represent
+     * (the uint64_t cast is UB from 2^64, and 9 fractional digits lose
+     * anything tiny), and print the scale as a decimal exponent. */
+    while (val >= 1e18) {
+        val /= 10.0;
+        exp10++;
+    }
+    if (val > 0 && val < 1e-4) {
+        while (val < 1.0) {
+            val *= 10.0;
+            exp10--;
+        }
     }
     ipart = (uint64_t)val;
     frac = val - (double)ipart;
@@ -125,6 +137,10 @@ void wbuf_put_double(wbuf_t *w, double val) {
         for (int i = 0; i < ndigits; i++) {
             wbuf_putc(w, digits[i]);
         }
+    }
+    if (exp10 != 0) {
+        wbuf_putc(w, 'e');
+        wbuf_put_int(w, exp10);
     }
 #endif
 }

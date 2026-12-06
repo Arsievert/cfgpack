@@ -1254,6 +1254,77 @@ TEST_CASE(test_pagein_key_above_uint16_skipped) {
     return TEST_OK;
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Removed entries must not leak into a slot the remap table reassigns.
+ *
+ * Regression: an old key missing from the table kept its index, so when
+ * another entry was moved onto that index the removed entry's value
+ * overwrote it.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+TEST_CASE(test_remap_removed_entry_dropped) {
+    LOG_SECTION("Remap: removed old entry does not land in a reused index");
+
+    cfgpack_schema_t old_schema, new_schema;
+    cfgpack_entry_t old_entries[2], new_entries[2];
+    cfgpack_ctx_t old_ctx, new_ctx;
+    cfgpack_value_t old_values[2], new_values[2];
+    uint8_t buf[64];
+    size_t len = 0;
+    char str_pool[1];
+    uint16_t str_offsets[1];
+    cfgpack_value_t v;
+
+    /* Old schema: u8@1 = 50, u8@2 = 7 */
+    make_schema(&old_schema, old_entries, 2);
+    CHECK(cfgpack_init(&old_ctx, &old_schema, old_values, 2, str_pool, 0,
+                       str_offsets, 0) == CFGPACK_OK);
+    CHECK(cfgpack_set_u8(&old_ctx, 1, 50) == CFGPACK_OK);
+    CHECK(cfgpack_set_u8(&old_ctx, 2, 7) == CFGPACK_OK);
+    CHECK(cfgpack_pageout(&old_ctx, buf, sizeof(buf), &len) == CFGPACK_OK);
+
+    /* Old 1 moves to 2, old 2 is removed: the unmapped key 2 is dropped */
+    {
+        cfgpack_remap_entry_t remap[] = {{1, 2}};
+
+        make_schema(&new_schema, new_entries, 1);
+        new_entries[0].index = 2;
+        CHECK(cfgpack_init(&new_ctx, &new_schema, new_values, 1, str_pool, 0,
+                           str_offsets, 0) == CFGPACK_OK);
+        CHECK(cfgpack_pagein_remap(&new_ctx, buf, len, remap, 1) == CFGPACK_OK);
+        CHECK(cfgpack_get(&new_ctx, 2, &v) == CFGPACK_OK && v.v.u64 == 50);
+        LOG("{1->2}: index 2 = %" PRIu64 " (moved value, not removed one)",
+            v.v.u64);
+    }
+
+    /* A key the table maps explicitly is never dropped: swap 1 and 2 */
+    {
+        cfgpack_remap_entry_t remap[] = {{1, 2}, {2, 1}};
+
+        make_schema(&new_schema, new_entries, 2);
+        CHECK(cfgpack_init(&new_ctx, &new_schema, new_values, 2, str_pool, 0,
+                           str_offsets, 0) == CFGPACK_OK);
+        CHECK(cfgpack_pagein_remap(&new_ctx, buf, len, remap, 2) == CFGPACK_OK);
+        CHECK(cfgpack_get(&new_ctx, 1, &v) == CFGPACK_OK && v.v.u64 == 7);
+        CHECK(cfgpack_get(&new_ctx, 2, &v) == CFGPACK_OK && v.v.u64 == 50);
+        LOG("{1->2, 2->1}: both values swapped");
+    }
+
+    /* Index 2 reused by an unrelated entry: mapping old 2 to 0 drops it */
+    {
+        cfgpack_remap_entry_t remap[] = {{2, 0}};
+
+        make_schema(&new_schema, new_entries, 2);
+        CHECK(cfgpack_init(&new_ctx, &new_schema, new_values, 2, str_pool, 0,
+                           str_offsets, 0) == CFGPACK_OK);
+        CHECK(cfgpack_pagein_remap(&new_ctx, buf, len, remap, 1) == CFGPACK_OK);
+        CHECK(cfgpack_get(&new_ctx, 1, &v) == CFGPACK_OK && v.v.u64 == 50);
+        CHECK(cfgpack_get(&new_ctx, 2, &v) == CFGPACK_ERR_MISSING);
+        LOG("{2->0}: index 1 kept, index 2 left absent");
+    }
+
+    return TEST_OK;
+}
+
 int main(void) {
     test_result_t overall = TEST_OK;
 
@@ -1306,6 +1377,9 @@ int main(void) {
                 TEST_OK);
     overall |= (test_case_result("pagein_key_above_uint16_skipped",
                                  test_pagein_key_above_uint16_skipped()) !=
+                TEST_OK);
+    overall |= (test_case_result("remap_removed_entry_dropped",
+                                 test_remap_removed_entry_dropped()) !=
                 TEST_OK);
 
     if (overall == TEST_OK) {

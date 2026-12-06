@@ -581,6 +581,12 @@ static cfgpack_err_t pagein_pass(cfgpack_ctx_t *ctx,
                     target_index = remap[ri].new_index;
                     break;
                 }
+                /* Another old entry moves into this index, so unless a
+                 * later row maps this key too, it was removed: drop it
+                 * (index 0 never matches a schema entry). */
+                if (remap[ri].new_index == (uint16_t)key) {
+                    target_index = CFGPACK_INDEX_RESERVED_NAME;
+                }
             }
         }
 

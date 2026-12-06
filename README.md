@@ -204,20 +204,21 @@ Running tests...
   core_edge:      13/13 passed
   coverage:       27/27 passed
   decompress:     9/9 passed
-  io_edge:        20/20 passed
+  io_edge:        21/21 passed
   io_littlefs:    8/8 passed
-  json_edge:      17/17 passed
+  json_edge:      18/18 passed
   json_remap:     10/10 passed
   measure:        15/15 passed
   msgpack:        17/17 passed
   msgpack_decode: 15/15 passed
-  msgpack_schema: 20/20 passed
+  msgpack_schema: 22/22 passed
   null_args:      45/45 passed
   parser_bounds:  24/24 passed
   parser:         8/8 passed
   runtime:        24/24 passed
+  wbuf_embedded:  1/1 passed
 
-TOTAL: 276/276 passed
+TOTAL: 281/281 passed
 ```
 
 ### Fuzz Testing

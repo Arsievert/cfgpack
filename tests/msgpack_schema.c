@@ -1149,6 +1149,106 @@ TEST_CASE(test_version_out_of_range) {
     return (TEST_OK);
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+ * String defaults must be typed by the entry's final type, whatever the
+ * order (or repetition) of the entry's keys.
+ *
+ * Regression: Phase 2 typed a string default with the type seen so far.  A
+ * repeated type key (str, value, fstr) copied a str-sized default into an
+ * fstr slot (overflowing the pool), and a value key ahead of the type key
+ * silently dropped the default.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * @brief Build a one-entry schema with keys index, name, [type], value, type.
+ *
+ * @param first_type Type written before the value, or -1 to omit that key.
+ * @param last_type  Type written after the value (the one that must win).
+ */
+static size_t build_str_entry_schema(uint8_t *mp,
+                                     size_t cap,
+                                     int first_type,
+                                     const char *str,
+                                     cfgpack_type_t last_type) {
+    cfgpack_buf_t buf;
+    uint8_t arr = 0x91;
+
+    cfgpack_buf_init(&buf, mp, cap);
+    cfgpack_msgpack_encode_map_header(&buf, 3);
+    cfgpack_msgpack_encode_uint64(&buf, 0); /* key: name */
+    cfgpack_msgpack_encode_str(&buf, "t", 1);
+    cfgpack_msgpack_encode_uint64(&buf, 1); /* key: version */
+    cfgpack_msgpack_encode_uint64(&buf, 1);
+    cfgpack_msgpack_encode_uint64(&buf, 2); /* key: entries */
+    cfgpack_buf_append(&buf, &arr, 1);
+    cfgpack_msgpack_encode_map_header(&buf, first_type >= 0 ? 5 : 4);
+    cfgpack_msgpack_encode_uint64(&buf, 0); /* key: index */
+    cfgpack_msgpack_encode_uint64(&buf, 1);
+    cfgpack_msgpack_encode_uint64(&buf, 1); /* key: name */
+    cfgpack_msgpack_encode_str(&buf, "a", 1);
+    if (first_type >= 0) {
+        cfgpack_msgpack_encode_uint64(&buf, 2); /* key: type */
+        cfgpack_msgpack_encode_uint64(&buf, (uint64_t)first_type);
+    }
+    cfgpack_msgpack_encode_uint64(&buf, 3); /* key: value */
+    cfgpack_msgpack_encode_str(&buf, str, strlen(str));
+    cfgpack_msgpack_encode_uint64(&buf, 2); /* key: type */
+    cfgpack_msgpack_encode_uint64(&buf, (uint64_t)last_type);
+    return (buf.len);
+}
+
+TEST_CASE(test_string_default_duplicate_type_key) {
+    LOG_SECTION(
+        "str-sized default is rejected when a later type key says fstr");
+    static const char *long_str = "0123456789012345678901234567890123456789";
+    uint8_t mp[128];
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[1];
+    cfgpack_value_t values[1];
+    char str_pool[CFGPACK_FSTR_MAX + 1];
+    uint16_t str_offsets[1];
+    cfgpack_parse_error_t perr = {0};
+    cfgpack_parse_opts_t opts = {&schema,     entries,  1,
+                                 values,      str_pool, sizeof(str_pool),
+                                 str_offsets, 1,        &perr};
+    size_t len = build_str_entry_schema(mp, sizeof(mp), CFGPACK_TYPE_STR,
+                                        long_str, CFGPACK_TYPE_FSTR);
+
+    CHECK(cfgpack_schema_parse_msgpack(mp, len, &opts) ==
+          CFGPACK_ERR_STR_TOO_LONG);
+    CHECK(perr.code == CFGPACK_PARSE_FSTR_TOO_LONG);
+    LOG("type=str, value[40], type=fstr: ERR_STR_TOO_LONG (%s)",
+        cfgpack_parse_error_str(perr.code));
+
+    return (TEST_OK);
+}
+
+TEST_CASE(test_string_default_value_before_type) {
+    LOG_SECTION("string default is kept when value precedes type");
+    uint8_t mp[128];
+    cfgpack_schema_t schema;
+    cfgpack_entry_t entries[1];
+    cfgpack_value_t values[1];
+    char str_pool[CFGPACK_STR_MAX + 1];
+    uint16_t str_offsets[1];
+    cfgpack_parse_error_t perr = {0};
+    cfgpack_parse_opts_t opts = {&schema,     entries,  1,
+                                 values,      str_pool, sizeof(str_pool),
+                                 str_offsets, 1,        &perr};
+    size_t len = build_str_entry_schema(mp, sizeof(mp), -1, "hello",
+                                        CFGPACK_TYPE_STR);
+    cfgpack_ctx_t ctx;
+    const char *str;
+    uint16_t str_len;
+
+    CHECK(msgpack_init(mp, len, &opts, &ctx) == CFGPACK_OK);
+    CHECK(cfgpack_get_str(&ctx, 1, &str, &str_len) == CFGPACK_OK);
+    CHECK(str_len == 5 && strcmp(str, "hello") == 0);
+    LOG("value=\"hello\", type=str: default is \"%s\"", str);
+
+    return (TEST_OK);
+}
+
 int main(void) {
     test_result_t overall = TEST_OK;
 
@@ -1193,6 +1293,12 @@ int main(void) {
                 TEST_OK);
     overall |= (test_case_result("version_out_of_range",
                                  test_version_out_of_range()) != TEST_OK);
+    overall |= (test_case_result("string_default_duplicate_type_key",
+                                 test_string_default_duplicate_type_key()) !=
+                TEST_OK);
+    overall |= (test_case_result("string_default_value_before_type",
+                                 test_string_default_value_before_type()) !=
+                TEST_OK);
 
     if (overall == TEST_OK) {
         printf(COLOR_GREEN "ALL PASS" COLOR_RESET "\n");

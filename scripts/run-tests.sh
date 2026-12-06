@@ -17,7 +17,7 @@ LOG_FILE="$ROOT_DIR/build/test.log"
 cd "$ROOT_DIR"
 
 # Test binaries to run (order matters for readability)
-TESTS=(basic core_edge coverage decompress io_edge io_littlefs json_edge json_remap measure msgpack msgpack_decode msgpack_schema null_args parser_bounds parser runtime)
+TESTS=(basic core_edge coverage decompress io_edge io_littlefs json_edge json_remap measure msgpack msgpack_decode msgpack_schema null_args parser_bounds parser runtime wbuf_embedded)
 
 # Per-binary wall-clock limit, so a hang fails instead of blocking CI.
 TIMEOUT_SECS=120

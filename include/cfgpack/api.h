@@ -788,6 +788,10 @@ cfgpack_err_t cfgpack_peek_name(const uint8_t *data,
  * - Key 0 (schema name) is skipped (not loaded as a config value)
  * - Keys in remap table are translated to new indices
  * - Keys not in schema (after remapping) are silently ignored
+ * - A key that is not in the remap table but whose index is the new_index
+ *   of another row is dropped (its slot now belongs to the moved entry)
+ * - Mapping an old index to 0 drops it; do this for a removed entry whose
+ *   index the new schema reuses for something else
  * - Type widening is allowed (e.g., u8 value into u16 field)
  * - Type narrowing or incompatible types return CFGPACK_ERR_TYPE_MISMATCH,
  *   including an unsigned wire value that does not fit the signed schema

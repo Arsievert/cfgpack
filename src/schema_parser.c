@@ -1184,8 +1184,21 @@ static void write_json_value_to_wbuf(wbuf_t *w,
     case CFGPACK_TYPE_I16:
     case CFGPACK_TYPE_I32:
     case CFGPACK_TYPE_I64: wbuf_put_int(w, val->v.i64); break;
-    case CFGPACK_TYPE_F32: wbuf_put_float(w, val->v.f32); break;
-    case CFGPACK_TYPE_F64: wbuf_put_double(w, val->v.f64); break;
+    /* NaN and infinity have no JSON form (x - x is 0 only for finite x) */
+    case CFGPACK_TYPE_F32:
+        if (val->v.f32 - val->v.f32 != 0) {
+            wbuf_puts(w, "null");
+        } else {
+            wbuf_put_float(w, val->v.f32);
+        }
+        break;
+    case CFGPACK_TYPE_F64:
+        if (val->v.f64 - val->v.f64 != 0) {
+            wbuf_puts(w, "null");
+        } else {
+            wbuf_put_double(w, val->v.f64);
+        }
+        break;
     case CFGPACK_TYPE_STR:
         write_json_string_to_wbuf(w, str_pool + val->v.str.offset,
                                   val->v.str.len);
@@ -2501,7 +2514,9 @@ typedef struct {
     cfgpack_type_t entry_type;
     int entry_has_default;
     int has_string_default;
-    cfgpack_fat_value_t fat;
+    const uint8_t
+        *str_ptr; /* raw string default, typed once all keys are read */
+    uint32_t str_len;
     uint64_t def_u64;
     int64_t def_i64;
     float def_f32;
@@ -2520,7 +2535,8 @@ static void mp_p2_entry_init(mp_p2_entry_t *p2) {
     p2->entry_type = CFGPACK_TYPE_U8;
     p2->entry_has_default = 0;
     p2->has_string_default = 0;
-    memset(&p2->fat, 0, sizeof(p2->fat));
+    p2->str_ptr = NULL;
+    p2->str_len = 0;
     p2->def_u64 = 0;
     p2->def_i64 = 0;
     p2->def_f32 = 0;
@@ -2581,33 +2597,14 @@ static cfgpack_err_t mp_phase2_decode_value(cfgpack_reader_t *rp,
         }
         p2->def_is_int = 1;
     } else if ((vb & 0xE0) == 0xA0 || vb == 0xD9 || vb == 0xDA || vb == 0xDB) {
-        const uint8_t *sptr;
-        uint32_t slen;
-
-        rc = cfgpack_msgpack_decode_str(rp, &sptr, &slen);
+        /* The entry's type key may come later (or again), so only record
+         * the raw string here; it is sized and copied once the type is final. */
+        rc = cfgpack_msgpack_decode_str(rp, &p2->str_ptr, &p2->str_len);
         if (rc != CFGPACK_OK) {
             set_err(err, 0, CFGPACK_PARSE_PHASE2_DECODE);
             return (CFGPACK_ERR_DECODE);
         }
         p2->has_string_default = 1;
-        p2->fat.type = p2->entry_type;
-        if (p2->entry_type == CFGPACK_TYPE_FSTR) {
-            if (slen > CFGPACK_FSTR_MAX) {
-                set_err(err, 0, CFGPACK_PARSE_FSTR_TOO_LONG);
-                return (CFGPACK_ERR_STR_TOO_LONG);
-            }
-            p2->fat.v.fstr.len = (uint8_t)slen;
-            memcpy(p2->fat.v.fstr.data, sptr, slen);
-            p2->fat.v.fstr.data[slen] = '\0';
-        } else {
-            if (slen > CFGPACK_STR_MAX) {
-                set_err(err, 0, CFGPACK_PARSE_STR_TOO_LONG);
-                return (CFGPACK_ERR_STR_TOO_LONG);
-            }
-            p2->fat.v.str.len = (uint16_t)slen;
-            memcpy(p2->fat.v.str.data, sptr, slen);
-            p2->fat.v.str.data[slen] = '\0';
-        }
     } else {
         rc = cfgpack_msgpack_decode_uint64(rp, &p2->def_u64);
         if (rc != CFGPACK_OK) {
@@ -2748,7 +2745,25 @@ static cfgpack_err_t mp_phase2_validate_and_store(parse_ctx_t *ctx,
     ctx->entries[pos].has_default = 1;
 
     if (p2->has_string_default && type_is_str) {
-        fat_str_to_pool(&p2->fat, (size_t)pos, ctx->values, ctx->entries,
+        cfgpack_fat_value_t fat;
+
+        fat.type = p2->entry_type;
+        if (p2->entry_type == CFGPACK_TYPE_FSTR) {
+            if (p2->str_len > CFGPACK_FSTR_MAX) {
+                set_err(ctx->err, 0, CFGPACK_PARSE_FSTR_TOO_LONG);
+                return (CFGPACK_ERR_STR_TOO_LONG);
+            }
+            fat.v.fstr.len = (uint8_t)p2->str_len;
+            memcpy(fat.v.fstr.data, p2->str_ptr, p2->str_len);
+        } else {
+            if (p2->str_len > CFGPACK_STR_MAX) {
+                set_err(ctx->err, 0, CFGPACK_PARSE_STR_TOO_LONG);
+                return (CFGPACK_ERR_STR_TOO_LONG);
+            }
+            fat.v.str.len = (uint16_t)p2->str_len;
+            memcpy(fat.v.str.data, p2->str_ptr, p2->str_len);
+        }
+        fat_str_to_pool(&fat, (size_t)pos, ctx->values, ctx->entries,
                         ctx->str_pool, ctx->str_offsets);
         return (CFGPACK_OK);
     }

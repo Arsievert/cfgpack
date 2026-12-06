@@ -5,6 +5,7 @@
 #include "test.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -661,6 +662,50 @@ TEST_CASE(test_json_writer_small_buffer) {
     return TEST_OK;
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Non-finite floats have no JSON representation; the writer emits null.
+ *
+ * Regression: NaN and infinity were written as bare nan/inf tokens, which
+ * are not JSON and which cfgpack_schema_parse_json() itself rejects.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+TEST_CASE(test_json_writer_nonfinite_floats) {
+    LOG_SECTION("JSON writer emits null for NaN and infinity");
+
+    static const char *map = "t 1\n1 a f32 0\n2 b f64 0\n";
+    cfgpack_schema_t schema, schema2;
+    cfgpack_entry_t entries[2], entries2[2];
+    cfgpack_value_t values[2], values2[2];
+    char str_pool[1];
+    uint16_t str_offsets[1];
+    cfgpack_parse_error_t perr = {0};
+    cfgpack_parse_opts_t opts = {&schema, entries,     2, values, str_pool,
+                                 0,       str_offsets, 0, &perr};
+    cfgpack_parse_opts_t opts2 = {&schema2, entries2,    2, values2, str_pool,
+                                  0,        str_offsets, 0, &perr};
+    cfgpack_ctx_t ctx;
+    char json[512];
+    size_t len = 0;
+
+    CHECK(cfgpack_parse_schema(map, strlen(map), &opts) == CFGPACK_OK);
+    CHECK(cfgpack_init(&ctx, &schema, values, 2, str_pool, 0, str_offsets, 0) ==
+          CFGPACK_OK);
+    CHECK(cfgpack_set_f32(&ctx, 1, NAN) == CFGPACK_OK);
+    CHECK(cfgpack_set_f64(&ctx, 2, -INFINITY) == CFGPACK_OK);
+
+    CHECK(cfgpack_schema_write_json(&ctx, json, sizeof(json) - 1, &len,
+                                    &perr) == CFGPACK_OK);
+    json[len] = '\0';
+    CHECK(strstr(json, "\"type\": \"f32\", \"value\": null}") != NULL);
+    CHECK(strstr(json, "\"type\": \"f64\", \"value\": null}") != NULL);
+    LOG("NaN and -inf written as null");
+
+    CHECK(cfgpack_schema_parse_json(json, len, &opts2) == CFGPACK_OK);
+    CHECK(entries2[0].has_default == 0 && entries2[1].has_default == 0);
+    LOG("Output parses back; both entries have no default");
+
+    return TEST_OK;
+}
+
 int main(void) {
     test_result_t overall = TEST_OK;
 
@@ -701,6 +746,9 @@ int main(void) {
                                  test_json_structure_strict()) != TEST_OK);
     overall |= (test_case_result("json_writer_small_buffer",
                                  test_json_writer_small_buffer()) != TEST_OK);
+    overall |= (test_case_result("json_writer_nonfinite_floats",
+                                 test_json_writer_nonfinite_floats()) !=
+                TEST_OK);
 
     if (overall == TEST_OK) {
         printf(COLOR_GREEN "ALL PASS" COLOR_RESET "\n");

@@ -212,7 +212,7 @@ Each test binary links against: the core static library, `io_file.o`, the encode
 
 ### Test Binaries
 
-17 test files producing 16 test binaries (test.c is shared infrastructure, not a standalone binary):
+18 test files producing 17 test binaries (test.c is shared infrastructure, not a standalone binary):
 
 | Binary | Source | Area |
 |--------|--------|------|
@@ -232,6 +232,7 @@ Each test binary links against: the core static library, `io_file.o`, the encode
 | `parser` | `tests/parser.c` | Schema parser |
 | `parser_bounds` | `tests/parser_bounds.c` | Parser boundary conditions |
 | `runtime` | `tests/runtime.c` | Runtime behavior |
+| `wbuf_embedded` | `tests/wbuf_embedded.c` | Embedded-mode (stdio-free) float formatter |
 
 ### Test Runner Script
 
@@ -606,7 +607,7 @@ cfgpack/
 ├── tests/                      # Test files
 │   ├── test.h                  #   Test framework header
 │   ├── test.c                  #   Shared test infrastructure
-│   ├── basic.c ... runtime.c   #   16 test binaries
+│   ├── basic.c ... wbuf_embedded.c #  17 test binaries
 │   ├── data/                   #   Test fixture files
 │   └── fuzz/                   #   Fuzz testing
 │       ├── Makefile            #     Fuzz build system

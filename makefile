@@ -95,6 +95,7 @@ TESTSRC := tests/basic.c         \
            tests/parser.c        \
            tests/parser_bounds.c \
            tests/runtime.c       \
+           tests/wbuf_embedded.c \
            tests/test.c
 
 EXAMPLE_DIRS := $(sort $(dir $(wildcard examples/*/Makefile)))

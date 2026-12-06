@@ -57,6 +57,13 @@ if (err == CFGPACK_OK) {
 }
 ```
 
+### Removed entries
+
+Old keys that are not in the remap table keep their index. A removed entry is therefore skipped only if nothing in the new schema uses its index:
+
+- If another row of the table moves an entry *into* that index, the unmapped old key is dropped automatically.
+- If the new schema reuses the index for an unrelated entry, map the old index to `0` (for example `{2, 0}`) to drop it explicitly.
+
 ## Default Restoration During Remap
 
 After `cfgpack_pagein_remap()` decodes all entries from the old data, it automatically restores presence for any new-schema entries that have `has_default` set but were not covered by the incoming data. This means:
